@@ -1,8 +1,6 @@
 use serde::Serialize;
 
-const SYMBOLS: [&str; 10] = [
-    "ALTO", "BRIO", "CAVO", "DUNE", "ELIO", "FARO", "GLEN", "HALO", "IVOR", "JUNO",
-];
+const SYMBOLS: &str = include_str!("../../../src/app/core/models/mock-instruments.txt");
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,19 +15,19 @@ pub(crate) struct MarketUpdate {
 }
 
 pub(crate) struct Producer {
-    instrument_count: u32,
+    instruments: Vec<&'static str>,
     next_instrument: u32,
     tick: u32,
 }
 
 impl Producer {
     pub(crate) fn new(instrument_count: u32) -> Result<Self, &'static str> {
-        if !(1..=SYMBOLS.len() as u32).contains(&instrument_count) {
+        if !(1..=SYMBOLS.lines().count() as u32).contains(&instrument_count) {
             return Err("Instrument count must be between 1 and 10.");
         }
 
         Ok(Self {
-            instrument_count,
+            instruments: SYMBOLS.lines().take(instrument_count as usize).collect(),
             next_instrument: 0,
             tick: 0,
         })
@@ -49,7 +47,7 @@ impl Producer {
             };
 
             updates.push(MarketUpdate {
-                instrument: SYMBOLS[instrument as usize],
+                instrument: self.instruments[instrument as usize],
                 price_cents,
                 trade_quantity: 1 + tick % 50,
                 bid_cents,
@@ -58,7 +56,7 @@ impl Producer {
                 ask_quantity: (tick % 47 + 11) % 47,
             });
 
-            self.next_instrument = (instrument + 1) % self.instrument_count;
+            self.next_instrument = (instrument + 1) % self.instruments.len() as u32;
             self.tick = tick.wrapping_add(1);
         }
         updates
@@ -104,7 +102,12 @@ mod tests {
     fn updates_use_configured_symbols_and_consistent_prices() {
         let mut producer = Producer::new(3).unwrap();
         for update in producer.generate_batch(100) {
-            assert!(SYMBOLS[..3].contains(&update.instrument));
+            assert!(
+                SYMBOLS
+                    .lines()
+                    .take(3)
+                    .any(|symbol| symbol == update.instrument)
+            );
             assert!(update.bid_cents > 0);
             assert!(update.bid_cents < update.ask_cents);
             assert!(

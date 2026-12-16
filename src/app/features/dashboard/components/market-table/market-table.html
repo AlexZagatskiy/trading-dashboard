@@ -1,0 +1,74 @@
+<table class="w-full table-fixed border-separate border-spacing-0 tabular-nums">
+  <caption class="sr-only">
+    Instrument market metrics. Prices and spreads are in US dollars.
+  </caption>
+  <thead>
+    <tr>
+      <th scope="col">Instrument</th>
+      <th scope="col">Last Price</th>
+      <th scope="col" class="hidden md:table-cell">Spread</th>
+      <th scope="col" class="hidden md:table-cell">Volume</th>
+      <th scope="col" class="hidden md:table-cell" aria-label="VWAP, volume-weighted average price">
+        <abbr title="Volume-weighted average price">VWAP</abbr>
+      </th>
+      <th
+        scope="col"
+        aria-label="Imbalance, current order-book imbalance from minus one to plus one"
+      >
+        <span title="Current order-book imbalance, from −1 to +1">Imbalance</span>
+      </th>
+      <th scope="col" class="disclosure-column w-11 md:hidden">
+        <span class="sr-only">Details</span>
+      </th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (instrument of rows(); track instrument.instrument) {
+      @let isExpanded = expanded().has(instrument.instrument);
+      <tr class="instrument-row hover:bg-(--row-hover)" [class.expanded]="isExpanded">
+        <th scope="row" class="font-bold">{{ instrument.instrument }}</th>
+        <td class="last-price font-bold">{{ instrument.lastPrice }}</td>
+        <td class="hidden md:table-cell">{{ instrument.spread }}</td>
+        <td class="hidden md:table-cell">{{ instrument.volume }}</td>
+        <td class="hidden md:table-cell">{{ instrument.vwap }}</td>
+        <td><app-market-imbalance [value]="instrument.imbalance" /></td>
+        <td class="disclosure-column md:hidden">
+          <button
+            type="button"
+            class="disclosure grid min-h-11 w-11 cursor-pointer place-items-center"
+            [attr.aria-expanded]="isExpanded"
+            [attr.aria-controls]="isExpanded ? instrument.detailId : null"
+            [attr.aria-label]="
+              (isExpanded ? 'Collapse ' : 'Expand ') + instrument.instrument + ' details'
+            "
+            (click)="toggle(instrument.instrument)"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="m6 9 6 6 6-6"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </td>
+      </tr>
+      @if (isExpanded) {
+        <tr class="detail-row md:hidden" [id]="instrument.detailId">
+          <td colspan="4">
+            <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
+              <dt>Spread</dt>
+              <dd>{{ instrument.spread }}</dd>
+              <dt>Volume</dt>
+              <dd>{{ instrument.volume }}</dd>
+              <dt><abbr title="Volume-weighted average price">VWAP</abbr></dt>
+              <dd>{{ instrument.vwap }}</dd>
+            </dl>
+          </td>
+        </tr>
+      }
+    }
+  </tbody>
+</table>

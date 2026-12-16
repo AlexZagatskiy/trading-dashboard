@@ -1,6 +1,6 @@
 # Trading dashboard
 
-Phase 1 is a live market-feed proof of concept. The dashboard previews deterministic Rust-generated updates, and Settings is a placeholder.
+The dashboard displays live prices from the deterministic Rust/Wasm feed. The Settings route is a placeholder.
 
 ## 1. First run after cloning
 
@@ -47,13 +47,15 @@ wasm_file=$(basename dist/trading-dashboard/browser/media/market_producer_bg-*.w
 curl -I "http://127.0.0.1:4173/media/$wasm_file"
 ```
 
-Open [localhost:4173](http://127.0.0.1:4173/). Check that `/` redirects to `/dashboard`, the status reaches `running`, and the counter keeps increasing after a trip to Settings and back. The header uses Tailwind's `justify-between` utility, and the feed card has a blue border from SCSS. Direct route URLs on a static host require an SPA fallback to `index.html`.
+Open [localhost:4173](http://127.0.0.1:4173/). Check that `/` redirects to `/dashboard`, the status reaches Running, and prices update. Pause the feed, visit Settings, and go back to confirm that the feed stays paused with the same prices. Resume and confirm new prices arrive. Direct route URLs on a static host require an SPA fallback to `index.html`.
 
 ## Architecture
 
 The standalone Angular app starts one injectable Web Worker at startup. The worker imports wasm-pack's `web` bindings from the generated `wasm/market-producer/pkg/` directory via a TypeScript alias. Angular emits the imported Wasm binary as a file with a content hash in production builds. The worker resolves the emitted URL relative to its own module. A thin Wasm wrapper serializes native-testable Rust batches to JavaScript objects with `u32` numeric fields. The service keeps the latest batch in Signals and discards stale `runId` messages. Routing leaves the worker running.
 
-Phase 1 uses a fixed interval and a JSON preview. Metrics, the market table, settings controls, throttling, and benchmarking are deferred.
+The root service also exposes `metrics`, `appliedSettings`, and `producerRunId` signals and `pause()` and `resume()` commands. Pause stops the current worker interval. Resume continues with the same Wasm producer and batch sequence. The dashboard reads snapshots through the existing `InstrumentMetrics` contract, and the compact table uses the run ID to clear row expansion on restart.
+
+The proof of concept emits raw trades. The service fills last prices directly and uses the same instrument catalog as Rust to show the configured rows before trades arrive. Spread, VWAP, and imbalance are unavailable with this feed. Volume starts at zero and becomes unavailable (`null` in the metrics contract) once trades arrive because the feed does not supply an aggregate. The UI supports 50 rows, while the proof-of-concept catalog contains 10 instruments.
 
 ## Pinned versions
 

@@ -1,23 +1,76 @@
-<main class="mx-auto max-w-3xl px-4 py-8 sm:px-8">
-  <header class="flex flex-wrap items-start justify-between gap-4">
-    <h1 class="text-3xl font-semibold">Market dashboard</h1>
-    <a class="nav-link" routerLink="/settings">Settings →</a>
+<main class="page-container flex min-h-0 flex-1 flex-col gap-3 md:gap-5">
+  <header
+    class="flex flex-none flex-col gap-3 pt-[clamp(0.75rem,2.4vw,2rem)] md:flex-row md:items-center md:justify-between"
+  >
+    <div>
+      <h1 class="text-2xl font-bold md:text-3xl">Real-Time Market Data</h1>
+      <p class="mt-1 text-sm text-(--text-secondary) md:text-base">
+        Live market updates, aggregated in real time
+      </p>
+    </div>
+    <div class="flex shrink-0 justify-end gap-2 sm:gap-3">
+      <button
+        type="button"
+        class="btn producer-action w-28"
+        [class.btn-success]="status() === 'paused'"
+        [class.btn-secondary]="status() !== 'paused'"
+        [disabled]="!canToggle()"
+        (click)="toggleProducer()"
+      >
+        @if (status() === 'paused') {
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M7 3.5v17l14-8.5z" />
+          </svg>
+          Resume
+        } @else {
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M6 4h4v16H6zm8 0h4v16h-4z" />
+          </svg>
+          Pause
+        }
+      </button>
+      <a class="btn btn-primary" routerLink="/settings">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path
+            d="M10 3h4l.6 2.4 1.5.9 2.4-.7 2 3.5-1.8 1.7v1.8l1.8 1.7-2 3.5-2.4-.7-1.5.9-.6 2.4h-4l-.6-2.4-1.5-.9-2.4.7-2-3.5 1.8-1.7v-1.8L3.5 9.1l2-3.5 2.4.7 1.5-.9z"
+          />
+          <circle cx="12" cy="11.7" r="3" />
+        </svg>
+        Settings
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 12h15m-6-6 6 6-6 6" />
+        </svg>
+      </a>
+    </div>
   </header>
-  <p class="mt-3 text-slate-600">Preview of the mock market feed.</p>
 
-  <section class="feed mt-6" aria-labelledby="feed-heading">
-    <h2 id="feed-heading" class="text-lg font-semibold">Market feed</h2>
-    <p class="mt-2" role="status">
-      Producer status: <strong>{{ status() }}</strong>
-    </p>
-    @if (errorMessage(); as message) {
-      <p class="mt-2 text-red-700" role="alert">{{ message }}</p>
+  <div class="flex min-h-0 flex-1 flex-col gap-2">
+    @if (status() === 'error') {
+      <p
+        class="flex-none rounded-(--radius) border border-(--border) px-3 py-2 text-sm wrap-anywhere text-(--negative)"
+        role="alert"
+      >
+        {{ errorMessage() }}
+      </p>
     }
-    @if (batch(); as latest) {
-      <p class="mt-3">Batch {{ latest.batchNumber }} · {{ latest.updates.length }} updates</p>
-      <pre class="mt-2 overflow-auto text-sm">{{ preview() | json }}</pre>
-    } @else if (status() !== 'error') {
-      <p class="mt-3">Waiting for the first batch…</p>
-    }
-  </section>
+    <app-market-table [instruments]="instruments()" [producerRunId]="producerRunId()" />
+  </div>
+
+  <app-dashboard-footer [settings]="settings()" />
 </main>

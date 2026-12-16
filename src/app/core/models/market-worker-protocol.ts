@@ -1,7 +1,8 @@
 import type { MarketUpdate, ProducerSettings } from './market-data';
 
 export type ProducerCommand =
-  { type: 'init'; runId: number; settings: ProducerSettings } | { type: 'stop'; runId: number };
+  | { type: 'init'; runId: number; settings: ProducerSettings }
+  | { type: 'pause' | 'resume' | 'stop'; runId: number };
 
 export interface MarketBatch {
   updates: MarketUpdate[];

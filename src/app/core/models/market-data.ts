@@ -24,7 +24,7 @@ export interface InstrumentMetrics {
   instrument: string;
   lastPriceCents: number | null;
   spreadCents: number | null;
-  volume: number;
+  volume: number | null;
   // Fractional cents are rounded only for presentation.
   vwapCents: number | null;
   imbalance: number | null;

@@ -1,6 +1,24 @@
 import { inject, Injectable, InjectionToken, OnDestroy, signal } from '@angular/core';
-import { DEFAULT_PRODUCER_SETTINGS, ProducerStatus } from '../models/market-data';
+import {
+  DEFAULT_PRODUCER_SETTINGS,
+  InstrumentMetrics,
+  ProducerStatus,
+} from '../models/market-data';
 import { MarketBatch, ProducerCommand, ProducerEvent } from '../models/market-worker-protocol';
+import instrumentCatalog from '../models/mock-instruments.txt';
+
+const instruments = instrumentCatalog.trim().split(/\r?\n/);
+
+function initialMetrics(instrumentCount: number): InstrumentMetrics[] {
+  return instruments.slice(0, instrumentCount).map((instrument) => ({
+    instrument,
+    lastPriceCents: null,
+    spreadCents: null,
+    volume: 0,
+    vwapCents: null,
+    imbalance: null,
+  }));
+}
 
 export interface MarketWorker {
   onmessage: ((event: MessageEvent<ProducerEvent>) => void) | null;
@@ -29,23 +47,33 @@ export const MARKET_WORKER_FACTORY = new InjectionToken<() => MarketWorker>(
 @Injectable({ providedIn: 'root' })
 export class MarketDataService implements OnDestroy {
   private readonly createWorker = inject(MARKET_WORKER_FACTORY);
+  readonly appliedSettings = signal(DEFAULT_PRODUCER_SETTINGS).asReadonly();
+
   private readonly batchState = signal<MarketBatch | null>(null);
   private readonly statusState = signal<ProducerStatus>('initializing');
   private readonly errorState = signal<string | null>(null);
+  private readonly runState = signal(0);
+  private readonly metricsState = signal<readonly InstrumentMetrics[]>(
+    initialMetrics(this.appliedSettings().instrumentCount),
+  );
   private worker: MarketWorker | undefined;
-  private runId = 0;
 
   readonly latestBatch = this.batchState.asReadonly();
   readonly status = this.statusState.asReadonly();
   readonly errorMessage = this.errorState.asReadonly();
+  readonly producerRunId = this.runState.asReadonly();
+  readonly metrics = this.metricsState.asReadonly();
 
   start(): void {
     if (this.worker) {
       return;
     }
 
-    const runId = ++this.runId;
+    const runId = this.runState() + 1;
+    const settings = this.appliedSettings();
+    this.runState.set(runId);
     this.batchState.set(null);
+    this.metricsState.set(initialMetrics(settings.instrumentCount));
     this.statusState.set('initializing');
     this.errorState.set(null);
 
@@ -69,10 +97,22 @@ export class MarketDataService implements OnDestroy {
           this.fail('Could not decode a message from the market worker.');
         }
       };
-      worker.postMessage({ type: 'init', runId, settings: { ...DEFAULT_PRODUCER_SETTINGS } });
+      worker.postMessage({ type: 'init', runId, settings: { ...settings } });
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
       this.fail(`Could not start the market worker: ${details}`);
+    }
+  }
+
+  pause(): void {
+    if (this.status() === 'running' && this.sendWorkerCommand('pause')) {
+      this.statusState.set('paused');
+    }
+  }
+
+  resume(): void {
+    if (this.status() === 'paused' && this.sendWorkerCommand('resume')) {
+      this.statusState.set('running');
     }
   }
 
@@ -85,18 +125,51 @@ export class MarketDataService implements OnDestroy {
       case 'ready':
         this.statusState.set('running');
         break;
-      case 'batch':
+      case 'batch': {
+        if (this.status() !== 'running') {
+          break;
+        }
         this.batchState.set({ updates: event.updates, batchNumber: event.batchNumber });
+        if (event.updates.length) {
+          // The proof of concept publishes raw trades. Only the last price is available directly.
+          const lastPrices = new Map(
+            event.updates.map(({ instrument, priceCents }) => [instrument, priceCents]),
+          );
+          this.metricsState.update((snapshot) =>
+            snapshot.map((metrics) => {
+              const lastPriceCents = lastPrices.get(metrics.instrument);
+              return lastPriceCents === undefined
+                ? metrics
+                : { ...metrics, lastPriceCents, volume: null };
+            }),
+          );
+        }
         break;
+      }
       case 'error':
         this.fail(event.message);
         break;
     }
   }
 
+  private sendWorkerCommand(command: 'pause' | 'resume'): boolean {
+    if (!this.worker) {
+      return false;
+    }
+
+    try {
+      this.worker.postMessage({ type: command, runId: this.producerRunId() });
+      return true;
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error);
+      this.fail(`Could not ${command} the market worker: ${details}`);
+      return false;
+    }
+  }
+
   private fail(message: string): void {
     this.terminateWorker();
-    this.errorState.set(message);
+    this.errorState.set(message || 'The market data producer stopped unexpectedly.');
     this.statusState.set('error');
   }
 

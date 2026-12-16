@@ -1,0 +1,26 @@
+<header class="border-b border-(--border)">
+  <div
+    class="page-container flex min-h-[calc(3.75rem-1px)] items-center gap-3 py-2.5 sm:gap-5 lg:min-h-[calc(4.25rem-1px)]"
+  >
+    <div
+      class="flex items-center gap-3 text-lg leading-normal font-bold lg:text-xl lg:leading-normal"
+    >
+      <svg class="flex-none" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <rect x="1" y="15" width="6" height="10" rx="1" fill="#4188e8" />
+        <rect x="10" y="8" width="6" height="17" rx="1" fill="#469ff5" />
+        <rect x="19" y="1" width="6" height="24" rx="1" fill="#55b5ff" />
+      </svg>
+      <span>Market Data</span>
+    </div>
+    <span class="h-6 w-px bg-(--border)" aria-hidden="true"></span>
+    <span
+      class="status flex items-center gap-2 text-sm leading-normal font-semibold"
+      role="status"
+      [attr.data-status]="status()"
+    >
+      <span class="sr-only">Producer status</span>
+      <span class="size-2 flex-none rounded-full bg-current" aria-hidden="true"></span>
+      {{ statusLabels[status()] }}
+    </span>
+  </div>
+</header>

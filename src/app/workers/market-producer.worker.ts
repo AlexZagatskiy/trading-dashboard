@@ -4,9 +4,13 @@ import initWasm, { MarketProducer } from '@wasm/market-producer';
 import marketProducerWasmUrl from '@wasm/market-producer/wasm';
 import type { MarketUpdate } from '../core/models/market-data';
 import type { ProducerCommand, ProducerEvent } from '../core/models/market-worker-protocol';
+import instrumentCatalog from '../core/models/mock-instruments.txt';
 
 interface Run {
   runId: number;
+  updatesPerBatch: number;
+  batchInterval: number;
+  batchNumber: number;
   producer?: MarketProducer;
   timer?: number;
 }
@@ -14,11 +18,22 @@ interface Run {
 const worker = self as DedicatedWorkerGlobalScope;
 let activeRun: Run | undefined;
 let wasmReady: ReturnType<typeof initWasm> | undefined;
+const instrumentLimit = instrumentCatalog.trim().split(/\r?\n/).length;
 
 worker.onmessage = ({ data }: MessageEvent<ProducerCommand>) => {
   switch (data.type) {
     case 'init':
       void start(data);
+      break;
+    case 'pause':
+      if (activeRun?.runId === data.runId) {
+        pause(activeRun);
+      }
+      break;
+    case 'resume':
+      if (activeRun?.runId === data.runId) {
+        resume(activeRun);
+      }
       break;
     case 'stop':
       if (data.runId === activeRun?.runId) {
@@ -30,14 +45,18 @@ worker.onmessage = ({ data }: MessageEvent<ProducerCommand>) => {
 
 async function start({ runId, settings }: Extract<ProducerCommand, { type: 'init' }>) {
   releaseRun();
-  const run: Run = { runId };
-  activeRun = run;
   const { instrumentCount, updatesPerBatch, batchInterval } = settings;
+  const run: Run = { runId, updatesPerBatch, batchInterval, batchNumber: 0 };
+  activeRun = run;
 
   let initStep = 'Invalid producer settings';
   try {
-    if (!Number.isInteger(instrumentCount) || instrumentCount < 1 || instrumentCount > 10) {
-      throw new Error('Instrument count must be an integer between 1 and 10.');
+    if (
+      !Number.isInteger(instrumentCount) ||
+      instrumentCount < 1 ||
+      instrumentCount > instrumentLimit
+    ) {
+      throw new Error(`Instrument count must be an integer between 1 and ${instrumentLimit}.`);
     }
     if (!Number.isInteger(updatesPerBatch) || updatesPerBatch < 0 || updatesPerBatch > 0xffffffff) {
       throw new Error('Updates per batch must be an unsigned 32-bit integer.');
@@ -59,30 +78,40 @@ async function start({ runId, settings }: Extract<ProducerCommand, { type: 'init
     }
 
     initStep = 'Could not construct the market producer';
-    const producer = new MarketProducer(instrumentCount);
-    run.producer = producer;
-
-    let batchNumber = 0;
-    run.timer = worker.setInterval(() => {
-      try {
-        const updates = producer.generateBatch(updatesPerBatch) as MarketUpdate[];
-        post({ type: 'batch', runId, updates, batchNumber: ++batchNumber });
-      } catch (error) {
-        reportError(run, 'runtime', 'Could not generate a market batch', error);
-      }
-    }, batchInterval);
+    run.producer = new MarketProducer(instrumentCount);
+    resume(run);
     post({ type: 'ready', runId });
   } catch (error) {
     reportError(run, 'init', initStep, error);
   }
 }
 
+function pause(run: Run): void {
+  worker.clearInterval(run.timer);
+  run.timer = undefined;
+}
+
+function resume(run: Run): void {
+  const { producer, runId, updatesPerBatch, batchInterval } = run;
+  if (!producer || run.timer !== undefined) {
+    return;
+  }
+  run.timer = worker.setInterval(() => {
+    try {
+      const updates = producer.generateBatch(updatesPerBatch) as MarketUpdate[];
+      post({ type: 'batch', runId, updates, batchNumber: ++run.batchNumber });
+    } catch (error) {
+      reportError(run, 'runtime', 'Could not generate a market batch', error);
+    }
+  }, batchInterval);
+}
+
 function releaseRun(): void {
   if (activeRun) {
-    const { timer, producer } = activeRun;
+    const run = activeRun;
     activeRun = undefined;
-    worker.clearInterval(timer);
-    producer?.free();
+    pause(run);
+    run.producer?.free();
   }
 }
 

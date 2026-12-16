@@ -1,0 +1,15 @@
+.status {
+  color: var(--status-color, var(--text-secondary));
+
+  &[data-status='running'] {
+    --status-color: var(--positive);
+  }
+
+  &[data-status='paused'] {
+    --status-color: var(--warning);
+  }
+
+  &[data-status='error'] {
+    --status-color: var(--negative);
+  }
+}

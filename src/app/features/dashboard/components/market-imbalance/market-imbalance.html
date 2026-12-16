@@ -1,0 +1,13 @@
+<span
+  class="indicator inline-flex items-center justify-end whitespace-nowrap"
+  [attr.data-direction]="formatted().direction"
+  aria-hidden="true"
+>
+  @if (formatted().direction === 'positive') {
+    <span class="arrow leading-none">↗</span>
+  } @else if (formatted().direction === 'negative') {
+    <span class="arrow leading-none">↘</span>
+  }
+  <span>{{ formatted().text }}</span>
+</span>
+<span class="sr-only">{{ formatted().description }}</span>
