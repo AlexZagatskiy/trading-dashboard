@@ -126,8 +126,38 @@
       </section>
     </div>
 
-    <p class="mt-3 text-sm text-(--text-secondary)" id="apply-consequence">
-      Applying settings starts a new run and clears accumulated metrics.
+    <p class="my-3 text-sm text-(--text-secondary) flex justify-between gap-4" id="apply-consequence">
+      <span>
+        Applying settings starts a new run and clears accumulated metrics.
+      </span>
+      <span
+        class="flex min-h-6 items-center justify-end gap-2 text-sm text-(--text-secondary)"
+        role="status"
+      >
+      @if (!isApplying()) {
+        @if (!isValid() || hasChanges()) {
+          <span
+            class="form-status-dot size-2 rounded-full"
+            [class.invalid]="!isValid()"
+            aria-hidden="true"
+          ></span>
+        } @else {
+          <svg
+            class="size-4 text-(--positive)"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m5 12 4 4L19 6" />
+          </svg>
+        }
+      }
+        {{ formStatus() }}
+    </span>
     </p>
     @if (applyError(); as message) {
       <p class="mt-2 text-sm text-(--negative)" role="alert">{{ message }}</p>
@@ -169,55 +199,14 @@
         Back to Dashboard
       </a>
 
-      <div class="grid gap-1">
-        <div
-          class="flex min-h-6 items-center justify-end gap-2 text-sm text-(--text-secondary)"
-          role="status"
-        >
-          @if (!isApplying()) {
-            @if (!isValid() || hasChanges()) {
-              <span
-                class="form-status-dot size-2 rounded-full"
-                [class.invalid]="!isValid()"
-                aria-hidden="true"
-              ></span>
-            } @else {
-              <svg
-                class="size-4 text-(--positive)"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-            }
-          }
-          {{ formStatus() }}
-        </div>
         <button
           class="btn btn-primary"
           type="submit"
           [disabled]="!canApply()"
           aria-describedby="apply-consequence"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m5 12 4 4L19 6" />
-          </svg>
           Apply Changes
         </button>
-      </div>
     </div>
   </form>
 </main>
