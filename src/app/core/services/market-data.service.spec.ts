@@ -185,6 +185,94 @@ describe('MarketDataService', () => {
 
     expect(worker.terminate).toHaveBeenCalledOnce();
   });
+
+  it('accepts a complete configuration on ready and discards results from the previous run', async () => {
+    worker.emit({ type: 'ready', runId: 1 });
+    worker.emit({ type: 'batch', runId: 1, batchNumber: 1, updates: [update] });
+    const previousMetrics = service.metrics();
+    service.pause();
+    const settings = { instrumentCount: 50, updatesPerBatch: 7, batchInterval: 80 };
+
+    const apply = service.applySettings(settings);
+    expect(service.isApplyingSettings()).toBe(true);
+    expect(service.status()).toBe('initializing');
+    expect(service.appliedSettings()).toEqual(DEFAULT_PRODUCER_SETTINGS);
+    expect(service.metrics()).toBe(previousMetrics);
+    expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'init', runId: 2, settings });
+    expect(worker.terminate).not.toHaveBeenCalled();
+    await expect(service.applySettings(settings)).rejects.toThrow('already being applied');
+    worker.emit({ type: 'ready', runId: 1 });
+    worker.emit({ type: 'error', runId: 1, message: 'Previous run stopped' });
+    expect(service.isApplyingSettings()).toBe(true);
+
+    worker.emit({ type: 'ready', runId: 2 });
+    await apply;
+
+    expect(service.isApplyingSettings()).toBe(false);
+    expect(service.status()).toBe('running');
+    expect(service.producerRunId()).toBe(2);
+    expect(service.appliedSettings()).toEqual(settings);
+    expect(service.latestBatch()).toBeNull();
+    expect(service.metrics()).toHaveLength(50);
+    expect(
+      service
+        .metrics()
+        .every(({ lastPriceCents, volume }) => lastPriceCents === null && volume === 0),
+    ).toBe(true);
+
+    worker.emit({ type: 'batch', runId: 1, batchNumber: 9, updates: [update] });
+    expect(service.latestBatch()).toBeNull();
+    worker.emit({ type: 'batch', runId: 2, batchNumber: 1, updates: [update] });
+    expect(service.metrics()[0].lastPriceCents).toBe(update.priceCents);
+  });
+
+  it('validates at the service boundary and accepts identical settings as a new run', async () => {
+    worker.emit({ type: 'ready', runId: 1 });
+    for (const invalid of [
+      { instrumentCount: 51 },
+      { updatesPerBatch: 0 },
+      { batchInterval: 2001 },
+      { batchInterval: Infinity },
+      { instrumentCount: 3.5 },
+    ]) {
+      await expect(
+        service.applySettings({ ...DEFAULT_PRODUCER_SETTINGS, ...invalid }),
+      ).rejects.toThrow('valid producer settings');
+    }
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    expect(service.status()).toBe('running');
+
+    const apply = service.applySettings(DEFAULT_PRODUCER_SETTINGS);
+    expect(worker.postMessage).toHaveBeenLastCalledWith({
+      type: 'init',
+      runId: 2,
+      settings: DEFAULT_PRODUCER_SETTINGS,
+    });
+    worker.emit({ type: 'ready', runId: 2 });
+    await apply;
+    expect(service.producerRunId()).toBe(2);
+  });
+
+  it('keeps the previous baseline when a new run fails to initialize and allows retry', async () => {
+    worker.emit({ type: 'ready', runId: 1 });
+    worker.emit({ type: 'batch', runId: 1, batchNumber: 1, updates: [update] });
+    const previousMetrics = service.metrics();
+    const settings = { ...DEFAULT_PRODUCER_SETTINGS, instrumentCount: 12 };
+    const apply = service.applySettings(settings);
+    worker.emit({ type: 'error', runId: 2, phase: 'init', message: 'Could not initialize' });
+    await expect(apply).rejects.toThrow('Could not initialize');
+
+    expect(service.status()).toBe('error');
+    expect(service.isApplyingSettings()).toBe(false);
+    expect(service.appliedSettings()).toEqual(DEFAULT_PRODUCER_SETTINGS);
+    expect(service.metrics()).toBe(previousMetrics);
+    worker = new FakeWorker();
+    const retry = service.applySettings(settings);
+    worker.emit({ type: 'ready', runId: 3 });
+    await retry;
+    expect(service.appliedSettings()).toEqual(settings);
+    expect(service.metrics()).toHaveLength(12);
+  });
 });
 
 it('reports when native Web Workers are unavailable', () => {

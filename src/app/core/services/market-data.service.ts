@@ -1,13 +1,21 @@
-import { inject, Injectable, InjectionToken, OnDestroy, signal } from '@angular/core';
+import { computed, inject, Injectable, InjectionToken, OnDestroy, signal } from '@angular/core';
 import {
   DEFAULT_PRODUCER_SETTINGS,
   InstrumentMetrics,
+  ProducerSettings,
   ProducerStatus,
 } from '../models/market-data';
 import { MarketBatch, ProducerCommand, ProducerEvent } from '../models/market-worker-protocol';
 import instrumentCatalog from '../models/mock-instruments.txt';
+import { isValidProducerSettings } from '../models/producer-settings';
 
 const instruments = instrumentCatalog.trim().split(/\r?\n/);
+
+interface PendingApply {
+  settings: Readonly<ProducerSettings>;
+  resolve: () => void;
+  reject: (error: Error) => void;
+}
 
 function initialMetrics(instrumentCount: number): InstrumentMetrics[] {
   return instruments.slice(0, instrumentCount).map((instrument) => ({
@@ -47,17 +55,20 @@ export const MARKET_WORKER_FACTORY = new InjectionToken<() => MarketWorker>(
 @Injectable({ providedIn: 'root' })
 export class MarketDataService implements OnDestroy {
   private readonly createWorker = inject(MARKET_WORKER_FACTORY);
-  readonly appliedSettings = signal(DEFAULT_PRODUCER_SETTINGS).asReadonly();
-
+  private readonly settingsState = signal(DEFAULT_PRODUCER_SETTINGS);
+  private readonly pendingApply = signal<PendingApply | null>(null);
   private readonly batchState = signal<MarketBatch | null>(null);
   private readonly statusState = signal<ProducerStatus>('initializing');
   private readonly errorState = signal<string | null>(null);
   private readonly runState = signal(0);
   private readonly metricsState = signal<readonly InstrumentMetrics[]>(
-    initialMetrics(this.appliedSettings().instrumentCount),
+    initialMetrics(this.settingsState().instrumentCount),
   );
   private worker: MarketWorker | undefined;
+  private activeRunId = 0;
 
+  readonly appliedSettings = this.settingsState.asReadonly();
+  readonly isApplyingSettings = computed(() => this.pendingApply() !== null);
   readonly latestBatch = this.batchState.asReadonly();
   readonly status = this.statusState.asReadonly();
   readonly errorMessage = this.errorState.asReadonly();
@@ -69,39 +80,60 @@ export class MarketDataService implements OnDestroy {
       return;
     }
 
-    const runId = this.runState() + 1;
     const settings = this.appliedSettings();
-    this.runState.set(runId);
-    this.batchState.set(null);
-    this.metricsState.set(initialMetrics(settings.instrumentCount));
+    this.resetMetrics(settings, this.activeRunId + 1);
+    this.beginRun(settings);
+  }
+
+  applySettings(settings: Readonly<ProducerSettings>): Promise<void> {
+    if (this.pendingApply()) {
+      return Promise.reject(new Error('Producer settings are already being applied.'));
+    }
+    if (!isValidProducerSettings(settings)) {
+      return Promise.reject(new Error('Enter valid producer settings before applying.'));
+    }
+
+    return new Promise((resolve, reject) => {
+      const requestedSettings = { ...settings };
+      this.pendingApply.set({ settings: requestedSettings, resolve, reject });
+      this.beginRun(requestedSettings);
+    });
+  }
+
+  private beginRun(settings: Readonly<ProducerSettings>): void {
+    const runId = ++this.activeRunId;
     this.statusState.set('initializing');
     this.errorState.set(null);
 
     try {
-      const worker = this.createWorker();
-      this.worker = worker;
-      worker.onmessage = ({ data }) => {
-        const matchesRun =
-          data.runId === runId || (data.type === 'error' && data.runId === undefined);
-        if (this.worker === worker && matchesRun) {
-          this.handleEvent(data);
-        }
-      };
-      worker.onerror = (event) => {
-        if (this.worker === worker) {
-          this.fail(`Market worker failed: ${event.message || 'unknown worker error'}`);
-        }
-      };
-      worker.onmessageerror = () => {
-        if (this.worker === worker) {
-          this.fail('Could not decode a message from the market worker.');
-        }
-      };
+      const worker = (this.worker ??= this.connectWorker());
       worker.postMessage({ type: 'init', runId, settings: { ...settings } });
     } catch (error) {
       const details = error instanceof Error ? error.message : String(error);
       this.fail(`Could not start the market worker: ${details}`);
     }
+  }
+
+  private connectWorker(): MarketWorker {
+    const worker = this.createWorker();
+    worker.onmessage = ({ data }) => {
+      const matchesRun =
+        data.runId === this.activeRunId || (data.type === 'error' && data.runId === undefined);
+      if (this.worker === worker && matchesRun) {
+        this.handleEvent(data);
+      }
+    };
+    worker.onerror = (event) => {
+      if (this.worker === worker) {
+        this.fail(`Market worker failed: ${event.message || 'unknown worker error'}`);
+      }
+    };
+    worker.onmessageerror = () => {
+      if (this.worker === worker) {
+        this.fail('Could not decode a message from the market worker.');
+      }
+    };
+    return worker;
   }
 
   pause(): void {
@@ -118,13 +150,23 @@ export class MarketDataService implements OnDestroy {
 
   ngOnDestroy(): void {
     this.terminateWorker();
+    this.pendingApply()?.reject(new Error('The market data service stopped.'));
+    this.pendingApply.set(null);
   }
 
   private handleEvent(event: ProducerEvent): void {
     switch (event.type) {
-      case 'ready':
+      case 'ready': {
+        const pending = this.pendingApply();
+        if (pending) {
+          this.settingsState.set(pending.settings);
+          this.resetMetrics(pending.settings, event.runId);
+          this.pendingApply.set(null);
+          pending.resolve();
+        }
         this.statusState.set('running');
         break;
+      }
       case 'batch': {
         if (this.status() !== 'running') {
           break;
@@ -152,6 +194,12 @@ export class MarketDataService implements OnDestroy {
     }
   }
 
+  private resetMetrics(settings: Readonly<ProducerSettings>, runId: number): void {
+    this.runState.set(runId);
+    this.batchState.set(null);
+    this.metricsState.set(initialMetrics(settings.instrumentCount));
+  }
+
   private sendWorkerCommand(command: 'pause' | 'resume'): boolean {
     if (!this.worker) {
       return false;
@@ -169,8 +217,11 @@ export class MarketDataService implements OnDestroy {
 
   private fail(message: string): void {
     this.terminateWorker();
-    this.errorState.set(message || 'The market data producer stopped unexpectedly.');
+    const error = message || 'The market data producer stopped unexpectedly.';
+    this.errorState.set(error);
     this.statusState.set('error');
+    this.pendingApply()?.reject(new Error(error));
+    this.pendingApply.set(null);
   }
 
   private terminateWorker(): void {

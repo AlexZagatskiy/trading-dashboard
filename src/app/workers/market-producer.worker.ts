@@ -5,6 +5,7 @@ import marketProducerWasmUrl from '@wasm/market-producer/wasm';
 import type { MarketUpdate } from '../core/models/market-data';
 import type { ProducerCommand, ProducerEvent } from '../core/models/market-worker-protocol';
 import instrumentCatalog from '../core/models/mock-instruments.txt';
+import { isValidProducerSettings } from '../core/models/producer-settings';
 
 interface Run {
   runId: number;
@@ -23,7 +24,15 @@ const instrumentLimit = instrumentCatalog.trim().split(/\r?\n/).length;
 worker.onmessage = ({ data }: MessageEvent<ProducerCommand>) => {
   switch (data.type) {
     case 'init':
-      void start(data);
+      void start(data).catch((error: unknown) => {
+        const details = error instanceof Error ? error.message : String(error);
+        post({
+          type: 'error',
+          runId: data.runId,
+          phase: 'init',
+          message: `Could not stop the previous producer run: ${details}`,
+        });
+      });
       break;
     case 'pause':
       if (activeRun?.runId === data.runId) {
@@ -51,18 +60,11 @@ async function start({ runId, settings }: Extract<ProducerCommand, { type: 'init
 
   let initStep = 'Invalid producer settings';
   try {
-    if (
-      !Number.isInteger(instrumentCount) ||
-      instrumentCount < 1 ||
-      instrumentCount > instrumentLimit
-    ) {
-      throw new Error(`Instrument count must be an integer between 1 and ${instrumentLimit}.`);
+    if (!isValidProducerSettings(settings)) {
+      throw new Error('Producer settings are outside the configured ranges.');
     }
-    if (!Number.isInteger(updatesPerBatch) || updatesPerBatch < 0 || updatesPerBatch > 0xffffffff) {
-      throw new Error('Updates per batch must be an unsigned 32-bit integer.');
-    }
-    if (!Number.isInteger(batchInterval) || batchInterval < 1 || batchInterval > 0x7fffffff) {
-      throw new Error('Batch interval must be a positive 32-bit integer in milliseconds.');
+    if (instrumentCount > instrumentLimit) {
+      throw new Error(`The mock catalog supports up to ${instrumentLimit} instruments.`);
     }
 
     initStep = 'Could not load market producer Wasm';

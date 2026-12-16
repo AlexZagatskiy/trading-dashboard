@@ -1,0 +1,42 @@
+import type { ProducerSettings } from './market-data';
+
+export type ProducerSetting = keyof ProducerSettings;
+
+export const PRODUCER_SETTING_LIMITS = {
+  instrumentCount: { min: 1, max: 50 },
+  updatesPerBatch: { min: 1, max: 1000 },
+  batchInterval: { min: 50, max: 2000 },
+} as const satisfies Record<ProducerSetting, { min: number; max: number }>;
+
+const settingNames = Object.keys(PRODUCER_SETTING_LIMITS) as ProducerSetting[];
+
+export function producerSettingError(setting: ProducerSetting, value: unknown) {
+  if (value === null || value === undefined) {
+    return 'required';
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 'finite';
+  }
+  if (!Number.isInteger(value)) {
+    return 'integer';
+  }
+  const { min, max } = PRODUCER_SETTING_LIMITS[setting];
+  return value < min || value > max ? 'range' : null;
+}
+
+export function isValidProducerSettings(
+  values: Readonly<Record<ProducerSetting, number | null>>,
+): values is Readonly<ProducerSettings> {
+  return settingNames.every((name) => producerSettingError(name, values[name]) === null);
+}
+
+export function sameProducerSettings(
+  draft: Readonly<Record<ProducerSetting, number | null>>,
+  settings: Readonly<ProducerSettings>,
+): boolean {
+  return settingNames.every((name) => draft[name] === settings[name]);
+}
+
+export function configuredUpdateRate(updatesPerBatch: number, batchInterval: number): number {
+  return (updatesPerBatch * 1000) / batchInterval;
+}

@@ -1,6 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import type { ProducerSettings } from '../../../../core/models/market-data';
+import { configuredUpdateRate } from '../../../../core/models/producer-settings';
 
 @Component({
   selector: 'app-dashboard-footer',
@@ -14,6 +15,6 @@ export class DashboardFooter {
   readonly settings = input.required<Readonly<ProducerSettings>>();
   protected readonly rate = computed(() => {
     const { updatesPerBatch, batchInterval } = this.settings();
-    return (updatesPerBatch * 1000) / batchInterval;
+    return configuredUpdateRate(updatesPerBatch, batchInterval);
   });
 }

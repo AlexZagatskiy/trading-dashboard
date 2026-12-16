@@ -1,6 +1,6 @@
 # Trading dashboard
 
-The dashboard displays live prices from the deterministic Rust/Wasm feed. The Settings route is a placeholder.
+The dashboard displays live prices from the deterministic Rust/Wasm feed. Settings configures the instrument count, batch size, and interval.
 
 ## 1. First run after cloning
 
@@ -47,7 +47,7 @@ wasm_file=$(basename dist/trading-dashboard/browser/media/market_producer_bg-*.w
 curl -I "http://127.0.0.1:4173/media/$wasm_file"
 ```
 
-Open [localhost:4173](http://127.0.0.1:4173/). Check that `/` redirects to `/dashboard`, the status reaches Running, and prices update. Pause the feed, visit Settings, and go back to confirm that the feed stays paused with the same prices. Resume and confirm new prices arrive. Direct route URLs on a static host require an SPA fallback to `index.html`.
+Open [localhost:4173](http://127.0.0.1:4173/). Check that `/` redirects to `/dashboard`, the status reaches Running, and prices update. Pause the feed, edit Settings, and go back to confirm that the feed stays paused with the same prices. Return to Settings, edit the configuration, and apply to confirm that a fresh run starts and the dashboard shows the new instrument count. Direct route URLs on a static host require an SPA fallback to `index.html`.
 
 ## Architecture
 
@@ -55,7 +55,11 @@ The standalone Angular app starts one injectable Web Worker at startup. The work
 
 The root service also exposes `metrics`, `appliedSettings`, and `producerRunId` signals and `pause()` and `resume()` commands. Pause stops the current worker interval. Resume continues with the same Wasm producer and batch sequence. The dashboard reads snapshots through the existing `InstrumentMetrics` contract, and the compact table uses the run ID to clear row expansion on restart.
 
-The proof of concept emits raw trades. The service fills last prices directly and uses the same instrument catalog as Rust to show the configured rows before trades arrive. Spread, VWAP, and imbalance are unavailable with this feed. Volume starts at zero and becomes unavailable (`null` in the metrics contract) once trades arrive because the feed does not supply an aggregate. The UI supports 50 rows, while the proof-of-concept catalog contains 10 instruments.
+Settings owns a reactive draft. Each slider uses the same form control as its numeric input and holds its last valid position during invalid edits. Reset restores the draft defaults, and leaving Settings discards the draft. The Settings page disables Apply for a valid draft that matches the applied configuration.
+
+`MarketDataService.applySettings(settings)` validates the complete configuration and sends an initialization command for a new run to the existing worker. `isApplyingSettings` tracks acceptance. The service commits the configuration and clears the old snapshot on the new run's ready event. If initialization fails, the previous configuration and snapshot remain available, the producer reports Error, and the service can retry. The service also accepts a valid identical configuration as a new run.
+
+The proof of concept emits raw trades for up to 50 instruments from the same static catalog. The service fills last prices directly and uses that catalog to show the configured rows before trades arrive. Spread, VWAP, and imbalance are unavailable with this feed. Volume starts at zero and becomes unavailable (`null` in the metrics contract) once trades arrive because the feed does not supply an aggregate.
 
 ## Pinned versions
 

@@ -1,0 +1,288 @@
+import { signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormGroupDirective } from '@angular/forms';
+import { By } from '@angular/platform-browser';
+import { provideRouter, Router } from '@angular/router';
+import { vi } from 'vitest';
+import { AppShell } from '../../app-shell/app-shell';
+import { routes } from '../../app.routes';
+import {
+  DEFAULT_PRODUCER_SETTINGS,
+  InstrumentMetrics,
+  ProducerSettings,
+  ProducerStatus,
+} from '../../core/models/market-data';
+import { MarketDataService } from '../../core/services/market-data.service';
+
+describe('Settings', () => {
+  let fixture: ComponentFixture<AppShell>;
+  let router: Router;
+  let root: HTMLElement;
+  const appliedSettings = signal<Readonly<ProducerSettings>>(DEFAULT_PRODUCER_SETTINGS);
+  const isApplyingSettings = signal(false);
+  const status = signal<ProducerStatus>('running');
+  const metrics = signal<readonly InstrumentMetrics[]>([]);
+  const applySettings = vi.fn<(settings: Readonly<ProducerSettings>) => Promise<void>>();
+
+  const numberInput = (key: keyof ProducerSettings) =>
+    root.querySelector<HTMLInputElement>(`input[type="number"]#${key}`)!;
+  const slider = (key: keyof ProducerSettings) =>
+    root.querySelector<HTMLInputElement>(`input[type="range"]#${key}-slider`)!;
+  const applyButton = () => root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const resetButton = () => root.querySelector<HTMLButtonElement>('button[type="button"]')!;
+  const formStatus = () => root.querySelector('form [role="status"]')!.textContent!.trim();
+  const rate = () =>
+    root.querySelector('section[aria-labelledby="rate-heading"] > p')!.textContent!;
+
+  function enter(input: HTMLInputElement, value: string): void {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  }
+
+  function submit(): void {
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    fixture.detectChanges();
+  }
+
+  beforeEach(() => {
+    applySettings.mockReset().mockImplementation(async (settings) => {
+      appliedSettings.set(settings);
+    });
+    appliedSettings.set(DEFAULT_PRODUCER_SETTINGS);
+    isApplyingSettings.set(false);
+    status.set('running');
+    metrics.set([]);
+    TestBed.configureTestingModule({
+      imports: [AppShell],
+      providers: [
+        provideRouter(routes),
+        {
+          provide: MarketDataService,
+          useValue: {
+            appliedSettings,
+            isApplyingSettings,
+            status,
+            metrics,
+            errorMessage: signal(null),
+            producerRunId: signal(1),
+            applySettings,
+          },
+        },
+      ],
+    });
+    router = TestBed.inject(Router);
+    fixture = TestBed.createComponent(AppShell);
+    root = fixture.nativeElement;
+  });
+
+  async function openSettings(): Promise<void> {
+    await router.navigateByUrl('/settings');
+    fixture.detectChanges();
+  }
+
+  it('initializes all controls from the applied defaults and disables both unchanged actions', async () => {
+    await openSettings();
+    for (const [key, value] of Object.entries(DEFAULT_PRODUCER_SETTINGS)) {
+      expect(numberInput(key as keyof ProducerSettings).valueAsNumber).toBe(value);
+      expect(slider(key as keyof ProducerSettings).valueAsNumber).toBe(value);
+    }
+    expect(root.querySelectorAll('input[type="number"]')).toHaveLength(3);
+    expect(root.querySelectorAll('input[type="range"]')).toHaveLength(3);
+    expect(formStatus()).toBe('No changes');
+    expect(applyButton().disabled).toBe(true);
+    expect(resetButton().disabled).toBe(true);
+    expect(rate()).toContain('≈ 200 updates/s');
+  });
+
+  it.each([
+    ['instrumentCount', 1, 50],
+    ['updatesPerBatch', 1, 1000],
+    ['batchInterval', 50, 2000],
+  ] as const)(
+    'accepts both %s boundaries and rejects out-of-range values and fractions',
+    async (key, min, max) => {
+      await openSettings();
+      expect(slider(key).min).toBe(String(min));
+      expect(slider(key).max).toBe(String(max));
+      for (const value of [min, max]) {
+        enter(numberInput(key), String(value));
+        expect(applyButton().disabled).toBe(false);
+        expect(slider(key).valueAsNumber).toBe(value);
+      }
+      for (const value of [min - 1, max + 1, min + 0.5]) {
+        enter(numberInput(key), String(value));
+        expect(applyButton().disabled).toBe(true);
+        expect(numberInput(key).valueAsNumber).toBe(value);
+        expect(numberInput(key).getAttribute('aria-invalid')).toBe('true');
+        expect(slider(key).valueAsNumber).toBe(max);
+      }
+    },
+  );
+
+  it('keeps the previous slider position for an empty or non-finite entry and restores a valid value through the slider', async () => {
+    await openSettings();
+    enter(numberInput('updatesPerBatch'), '225');
+    enter(numberInput('updatesPerBatch'), '');
+
+    expect(formStatus()).toBe('Invalid settings');
+    expect(numberInput('updatesPerBatch').value).toBe('');
+    expect(numberInput('updatesPerBatch').getAttribute('aria-describedby')).toContain(
+      'updatesPerBatch-error',
+    );
+    expect(root.querySelector('#updatesPerBatch-error')?.textContent).toContain('Enter a value.');
+    expect(slider('updatesPerBatch').valueAsNumber).toBe(225);
+    expect(rate()).toContain('—');
+    submit();
+    expect(applySettings).not.toHaveBeenCalled();
+
+    const form = fixture.debugElement
+      .query(By.directive(FormGroupDirective))
+      .injector.get(FormGroupDirective).form;
+    form.get('updatesPerBatch')!.setValue(Infinity);
+    fixture.detectChanges();
+    expect(applyButton().disabled).toBe(true);
+    expect(root.querySelector('#updatesPerBatch-error')?.textContent).toContain(
+      'Enter a finite number.',
+    );
+    expect(rate()).not.toMatch(/NaN|Infinity/);
+
+    enter(slider('updatesPerBatch'), '275');
+    expect(numberInput('updatesPerBatch').valueAsNumber).toBe(275);
+    expect(root.querySelector('#updatesPerBatch-error')).toBeNull();
+    expect(formStatus()).toBe('Unsaved changes');
+    expect(rate()).toContain('≈ 550 updates/s');
+  });
+
+  it('compares exact draft values and updates throughput independently of instrument count', async () => {
+    await openSettings();
+    enter(slider('instrumentCount'), '50');
+    expect(formStatus()).toBe('Unsaved changes');
+    expect(rate()).toContain('≈ 200 updates/s');
+    enter(numberInput('instrumentCount'), '5');
+    expect(formStatus()).toBe('No changes');
+    expect(applyButton().disabled).toBe(true);
+    enter(slider('updatesPerBatch'), '1');
+    expect(applyButton().disabled).toBe(false);
+    expect(rate()).toContain('≈ 2 updates/s');
+    enter(numberInput('batchInterval'), '75');
+    expect(rate()).toContain('≈ 13.33 updates/s');
+    enter(numberInput('batchInterval'), '0');
+    expect(rate()).toContain('—');
+    expect(applySettings).not.toHaveBeenCalled();
+  });
+
+  it('restores valid draft defaults without applying or changing the paused producer', async () => {
+    appliedSettings.set({ instrumentCount: 8, updatesPerBatch: 240, batchInterval: 750 });
+    status.set('paused');
+    await openSettings();
+    expect(formStatus()).toBe('No changes');
+    expect(numberInput('instrumentCount').valueAsNumber).toBe(8);
+    expect(slider('updatesPerBatch').valueAsNumber).toBe(240);
+    expect(numberInput('batchInterval').valueAsNumber).toBe(750);
+    expect(rate()).toContain('≈ 320 updates/s');
+
+    enter(numberInput('batchInterval'), '');
+    resetButton().click();
+    fixture.detectChanges();
+    for (const [key, value] of Object.entries(DEFAULT_PRODUCER_SETTINGS)) {
+      expect(numberInput(key as keyof ProducerSettings).valueAsNumber).toBe(value);
+      expect(slider(key as keyof ProducerSettings).valueAsNumber).toBe(value);
+    }
+    expect(formStatus()).toBe('Unsaved changes');
+    expect(resetButton().disabled).toBe(true);
+    expect(applyButton().disabled).toBe(false);
+    expect(root.querySelector('#batchInterval-error')).toBeNull();
+    expect(applySettings).not.toHaveBeenCalled();
+    expect(status()).toBe('paused');
+    expect(rate()).toContain('≈ 200 updates/s');
+  });
+
+  it('applies the complete draft while paused and blocks duplicate submissions until accepted', async () => {
+    status.set('paused');
+    let accept!: () => void;
+    applySettings.mockImplementation(
+      (settings) =>
+        new Promise((resolve) => {
+          isApplyingSettings.set(true);
+          accept = () => {
+            appliedSettings.set(settings);
+            status.set('running');
+            isApplyingSettings.set(false);
+            resolve();
+          };
+        }),
+    );
+    await openSettings();
+    enter(numberInput('instrumentCount'), '50');
+    enter(slider('updatesPerBatch'), '1');
+    enter(numberInput('batchInterval'), '2000');
+    expect(applySettings).not.toHaveBeenCalled();
+
+    submit();
+    submit();
+    expect(formStatus()).toBe('Applying…');
+    expect(applyButton().disabled).toBe(true);
+    expect(applySettings).toHaveBeenCalledExactlyOnceWith({
+      instrumentCount: 50,
+      updatesPerBatch: 1,
+      batchInterval: 2000,
+    });
+    accept();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(formStatus()).toBe('No changes');
+    expect(applyButton().disabled).toBe(true);
+    expect(router.url).toBe('/settings');
+  });
+
+  it('preserves the draft, reports a failed apply, and allows retry', async () => {
+    applySettings.mockRejectedValueOnce(new Error('Producer initialization failed.'));
+    await openSettings();
+    enter(numberInput('instrumentCount'), '11');
+    submit();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('form [role="alert"]')?.textContent).toContain(
+      'Producer initialization failed.',
+    );
+    expect(numberInput('instrumentCount').valueAsNumber).toBe(11);
+    expect(appliedSettings().instrumentCount).toBe(5);
+    expect(formStatus()).toBe('Unsaved changes');
+    expect(applyButton().disabled).toBe(false);
+    submit();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(formStatus()).toBe('No changes');
+  });
+
+  it('discards unsaved edits on navigation while preserving the original producer state', async () => {
+    status.set('paused');
+    const snapshot: readonly InstrumentMetrics[] = [
+      {
+        instrument: 'ALTO',
+        lastPriceCents: 5000,
+        spreadCents: null,
+        volume: null,
+        vwapCents: null,
+        imbalance: null,
+      },
+    ];
+    metrics.set(snapshot);
+    await openSettings();
+    enter(numberInput('instrumentCount'), '12');
+
+    root.querySelector<HTMLAnchorElement>('a[href="/dashboard"]')!.click();
+    await fixture.whenStable();
+    expect(router.url).toBe('/dashboard');
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Paused');
+    expect(metrics()).toBe(snapshot);
+    expect(applySettings).not.toHaveBeenCalled();
+
+    root.querySelector<HTMLAnchorElement>('a[href="/settings"]')!.click();
+    await fixture.whenStable();
+    expect(router.url).toBe('/settings');
+    expect(numberInput('instrumentCount').valueAsNumber).toBe(5);
+    expect(formStatus()).toBe('No changes');
+  });
+});

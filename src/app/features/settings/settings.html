@@ -1,5 +1,223 @@
-<main class="page-container py-8">
-  <a class="btn btn-secondary" routerLink="/dashboard">← Dashboard</a>
-  <h1 class="mt-6 text-3xl font-semibold">Settings</h1>
-  <p class="mt-3">Producer settings will be available in a later phase.</p>
+<main class="page-container pt-5 pb-8 md:pt-8">
+  <h1 class="text-2xl font-bold md:text-3xl">Settings</h1>
+  <p class="mt-1 text-sm text-(--text-secondary) md:text-base">
+    Configure market data producer parameters.
+  </p>
+
+  <form class="mt-5 md:mt-7" [formGroup]="form" (ngSubmit)="apply()" novalidate>
+    <div class="overflow-hidden rounded-(--radius) border border-(--border) bg-(--surface)">
+      @for (field of fields; track field.key) {
+        @let error = validationMessage(field);
+        @let descriptionId = field.key + '-description';
+        @let errorId = field.key + '-error';
+        @let descriptions = error ? descriptionId + ' ' + errorId : descriptionId;
+        <div class="settings-field grid items-center gap-2 px-3 py-4 sm:px-5 lg:px-7">
+          <div>
+            <label [for]="field.key" class="font-semibold md:text-lg">{{ field.label }}</label>
+            <p [id]="descriptionId" class="mt-0.5 text-sm text-(--text-secondary)">
+              {{ field.description }}
+            </p>
+          </div>
+
+          <div>
+            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:gap-5">
+              <div
+                class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-4"
+              >
+                <span
+                  class="text-xs text-(--text-secondary) tabular-nums sm:text-sm"
+                  aria-hidden="true"
+                >
+                  {{ field.min | number }}
+                </span>
+                <label [for]="field.key + '-slider'" class="sr-only"
+                  >{{ field.label }} slider</label
+                >
+                <input
+                  class="setting-slider"
+                  type="range"
+                  [id]="field.key + '-slider'"
+                  [min]="field.min"
+                  [max]="field.max"
+                  step="1"
+                  [value]="field.sliderValue()"
+                  [disabled]="field.control.disabled"
+                  [style.--range-fill]="
+                    ((field.sliderValue() - field.min) / (field.max - field.min)) * 100 + '%'
+                  "
+                  [attr.aria-describedby]="descriptions"
+                  [attr.aria-valuetext]="field.unit ? field.sliderValue() + ' milliseconds' : null"
+                  (input)="moveSlider(field.key, $event)"
+                  (blur)="field.control.markAsTouched()"
+                />
+                <span
+                  class="text-xs text-(--text-secondary) tabular-nums sm:text-sm"
+                  aria-hidden="true"
+                >
+                  {{ field.max | number }}
+                </span>
+              </div>
+
+              <div
+                class="grid grid-cols-[4.5rem_1.125rem] items-center gap-1.5 sm:grid-cols-[6rem_1.125rem]"
+              >
+                <input
+                  class="setting-number w-full rounded-(--radius) border bg-(--page) px-2 text-base font-semibold tabular-nums sm:px-3"
+                  type="number"
+                  inputmode="numeric"
+                  required
+                  [id]="field.key"
+                  [formControlName]="field.key"
+                  [min]="field.min"
+                  [max]="field.max"
+                  step="1"
+                  [attr.aria-describedby]="descriptions"
+                  [attr.aria-invalid]="error ? 'true' : null"
+                />
+                @if (field.unit) {
+                  <span class="text-xs text-(--text-secondary)" aria-hidden="true">{{
+                    field.unit
+                  }}</span>
+                }
+              </div>
+            </div>
+            @if (error) {
+              <p [id]="errorId" class="mt-1 text-sm text-(--negative)">{{ error }}</p>
+            }
+          </div>
+        </div>
+      }
+
+      <section
+        aria-labelledby="rate-heading"
+        class="mx-3 mb-3 grid gap-2 rounded-(--radius) border border-(--border) bg-(--surface-raised) px-3 py-3 sm:mx-5 sm:mb-5 sm:flex sm:items-center sm:justify-between sm:gap-5 sm:px-4"
+      >
+        <div class="flex items-start gap-3">
+          <svg
+            class="mt-0.5 size-5 flex-none text-(--text-secondary)"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5m0-8h.01" />
+          </svg>
+          <div>
+            <h2 id="rate-heading" class="font-semibold">Approximate update rate</h2>
+            <p class="text-sm text-(--text-secondary)">
+              The theoretical number of updates per second based on the current settings.
+            </p>
+          </div>
+        </div>
+        @let updateRate = rate();
+        <p
+          class="ms-8 text-lg font-bold whitespace-nowrap tabular-nums sm:ms-0 md:text-xl"
+          [class.valid-rate]="updateRate !== null"
+        >
+          @if (updateRate !== null) {
+            ≈ {{ updateRate | number: '1.0-2' }} updates/s
+          } @else {
+            <span aria-hidden="true">—</span><span class="sr-only">Unavailable</span>
+          }
+        </p>
+      </section>
+    </div>
+
+    <p class="mt-3 text-sm text-(--text-secondary)" id="apply-consequence">
+      Applying settings starts a new run and clears accumulated metrics.
+    </p>
+    @if (applyError(); as message) {
+      <p class="mt-2 text-sm text-(--negative)" role="alert">{{ message }}</p>
+    }
+
+    <div class="mt-3 grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-end">
+      <button
+        class="btn btn-secondary md:justify-self-start"
+        type="button"
+        [disabled]="isDefault()"
+        (click)="resetDraft()"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M4 10a8 8 0 1 1 1.7 7M4 4v6h6" />
+        </svg>
+        Reset to Default
+      </button>
+
+      <a class="btn btn-secondary" routerLink="/dashboard">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M20 12H5m6-6-6 6 6 6" />
+        </svg>
+        Back to Dashboard
+      </a>
+
+      <div class="grid gap-1">
+        <div
+          class="flex min-h-6 items-center justify-end gap-2 text-sm text-(--text-secondary)"
+          role="status"
+        >
+          @if (!isApplying()) {
+            @if (!isValid() || hasChanges()) {
+              <span
+                class="form-status-dot size-2 rounded-full"
+                [class.invalid]="!isValid()"
+                aria-hidden="true"
+              ></span>
+            } @else {
+              <svg
+                class="size-4 text-(--positive)"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m5 12 4 4L19 6" />
+              </svg>
+            }
+          }
+          {{ formStatus() }}
+        </div>
+        <button
+          class="btn btn-primary"
+          type="submit"
+          [disabled]="!canApply()"
+          aria-describedby="apply-consequence"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m5 12 4 4L19 6" />
+          </svg>
+          Apply Changes
+        </button>
+      </div>
+    </div>
+  </form>
 </main>

@@ -23,7 +23,7 @@ pub(crate) struct Producer {
 impl Producer {
     pub(crate) fn new(instrument_count: u32) -> Result<Self, &'static str> {
         if !(1..=SYMBOLS.lines().count() as u32).contains(&instrument_count) {
-            return Err("Instrument count must be between 1 and 10.");
+            return Err("Instrument count must fit the available catalog.");
         }
 
         Ok(Self {
@@ -90,12 +90,28 @@ mod tests {
 
     #[test]
     fn rejects_invalid_instrument_counts() {
-        for count in [0, 11, u32::MAX] {
+        let catalog_size = SYMBOLS.lines().count() as u32;
+        for count in [0, catalog_size + 1, u32::MAX] {
             assert!(Producer::new(count).is_err());
         }
-        for count in [1, 10] {
+        for count in [1, catalog_size] {
             assert!(Producer::new(count).is_ok());
         }
+    }
+
+    #[test]
+    fn visits_each_catalog_instrument_when_configured_at_maximum() {
+        let symbols: Vec<_> = SYMBOLS.lines().collect();
+        let updates = Producer::new(symbols.len() as u32)
+            .unwrap()
+            .generate_batch(symbols.len() as u32);
+        assert_eq!(
+            updates
+                .iter()
+                .map(|update| update.instrument)
+                .collect::<Vec<_>>(),
+            symbols
+        );
     }
 
     #[test]

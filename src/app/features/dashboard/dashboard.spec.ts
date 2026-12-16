@@ -70,6 +70,7 @@ describe('Dashboard', () => {
             status,
             metrics,
             appliedSettings,
+            isApplyingSettings: signal(false),
             errorMessage,
             producerRunId,
             pause,
