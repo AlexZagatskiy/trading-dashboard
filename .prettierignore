@@ -1,0 +1,4 @@
+.angular/
+dist/
+wasm/**/target/
+wasm/**/pkg/

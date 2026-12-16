@@ -1,0 +1,48 @@
+{
+  "name": "trading-dashboard",
+  "version": "0.0.0",
+  "scripts": {
+    "wasm:build": "wasm-pack build wasm/market-producer --target web --out-dir pkg --locked",
+    "prestart": "npm run wasm:build",
+    "start": "ng serve",
+    "prebuild": "npm run wasm:build",
+    "build": "ng build",
+    "pretest": "npm run wasm:build",
+    "test": "ng test",
+    "test:rust": "cargo test --locked --manifest-path wasm/market-producer/Cargo.toml",
+    "lint": "ng lint",
+    "format:check": "prettier --check ."
+  },
+  "private": true,
+  "packageManager": "npm@12.2.0",
+  "dependencies": {
+    "@angular/common": "22.3.3",
+    "@angular/compiler": "22.3.3",
+    "@angular/core": "22.3.3",
+    "@angular/forms": "22.3.3",
+    "@angular/platform-browser": "22.3.3",
+    "@angular/router": "22.3.3",
+    "rxjs": "7.8.2",
+    "tslib": "2.9.1"
+  },
+  "devDependencies": {
+    "@angular/build": "22.3.1",
+    "@angular/cli": "22.3.1",
+    "@angular/compiler-cli": "22.3.3",
+    "@eslint/js": "10.0.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "angular-eslint": "22.8.0",
+    "eslint": "10.17.0",
+    "jsdom": "31.3.0",
+    "postcss": "8.5.35",
+    "prettier": "3.10.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": "24.21.0",
+    "npm": "12.2.0"
+  }
+}
