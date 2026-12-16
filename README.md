@@ -1,69 +1,62 @@
 # Trading dashboard
 
-The dashboard displays live prices from the deterministic Rust/Wasm feed. Settings configures the instrument count, batch size, and interval.
+An Angular dashboard for fictional market data. The producer starts with five instruments and generates 100 trades per batch at a requested interval of 500 ms. Settings lets you configure the next run.
 
-## 1. First run after cloning
+## Run locally
 
-Have Node.js 24.21.0, npm 12.2.0, Rust 1.100.1 with the `wasm32-unknown-unknown` target, and [wasm-pack 0.15.1](https://github.com/wasm-bindgen/wasm-pack/releases/tag/v0.15.1) on your PATH. Rust builds also need a native linker, such as the Xcode Command Line Tools on macOS. If you just installed [rustup](https://rustup.rs/) and `cargo` is missing, open a new terminal or run `. "$HOME/.cargo/env"`.
-
-From the repository root, run these commands.
+Install Node.js and npm at the versions in `.nvmrc` and `package.json`, Rust via [rustup](https://rustup.rs/), and [wasm-pack 0.15.1](https://github.com/wasm-bindgen/wasm-pack/releases/tag/v0.15.1). Rustup uses `rust-toolchain.toml` for the pinned Rust version and `wasm32-unknown-unknown` target. A native linker is required for Rust tests.
 
 ```sh
 npm ci
 npm start
 ```
 
-Open [localhost:4200](http://localhost:4200). Rustup reads `rust-toolchain.toml` to install the pinned toolchain and Wasm target. The first Wasm build downloads tooling including `wasm-opt` and may need network access.
-
-## 2. Daily development
+Open [localhost:4200](http://localhost:4200). Startup, Angular tests, and production builds run `npm run wasm:build` first. That command compiles the crate and writes wasm-bindgen's web bindings, TypeScript declarations, and binary to the ignored `wasm/market-producer/pkg/` directory. The first build may download tools such as `wasm-opt`. Restart the dev server after Rust changes to rebuild Wasm.
 
 ```sh
-npm start
-```
-
-Run `npm ci` after pulling changes to `package-lock.json`. Angular reloads frontend edits. After editing Rust, restart `npm start` to rebuild Wasm. `npm run wasm:build` also rebuilds it on demand. Startup, production builds, and Angular tests run that step automatically.
-
-## Checks
-
-```sh
-npm test -- --watch=false
 npm run test:rust
+npm test -- --watch=false
 npm run lint
 npm run format:check
-```
-
-## Production smoke test
-
-```sh
 npm run build
-ls dist/trading-dashboard/browser/media/market_producer_bg-*.wasm
-python3 -m http.server 4173 --bind 127.0.0.1 --directory dist/trading-dashboard/browser
 ```
 
-In another terminal, send a HEAD request for the emitted Wasm file and check for HTTP 200 and `Content-Type: application/wasm`.
+## Simulation and metrics
+
+Rust owns the stable 50-symbol fictional catalog and creates one market state and accumulator for each configured symbol. SplitMix64 randomly selects an instrument for each trade, with replacement. The worker supplies a 64-bit seed from Web Crypto. Fixed seeds reproduce batches in tests.
+
+Each instrument starts at a mid-price of 2,500–25,000 cents. Each trade moves that instrument's mid-price by up to 12 cents in either direction, bounded to 100–100,000 cents. The bid and ask sit 1–5 cents below and above the mid-price. The trade executes at either quote, with 1–500 units traded and 0–2,000 units on each side of the book.
+
+| Metric     | Calculation                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| Last price | Latest trade price                                                                        |
+| Spread     | Latest ask price − latest bid price                                                       |
+| Volume     | Sum of executed quantities                                                                |
+| VWAP       | Sum of trade price × quantity, divided by cumulative volume                               |
+| Imbalance  | (Latest bid quantity − latest ask quantity) / (latest bid quantity + latest ask quantity) |
+
+Prices and notionals use integer cents. Rust keeps exact integer totals in `u64` volume and `u128` notional, with a checked volume limit of `Number.MAX_SAFE_INTEGER` per instrument for JavaScript snapshots. At that limit a further trade fails the run and the UI retains its last published snapshot. A failed batch may have recorded earlier trades internally before the run is retired. VWAP and imbalance use floating-point division at snapshot time, with normal double-precision limits. Before the first trade, volume is zero and other metrics are `null`. A zero denominator also yields `null`. Angular formats the values for display.
+
+`generateAndAccumulate` processes each trade in Rust as it is generated. This keeps the generation hot path in Wasm, uses bounded state per instrument, and avoids serializing individual trades or retaining trade history. `generateBatch` exposes raw data for tests and future comparisons. It uses the same generator and advances prices and RNG state without accumulating its trades. Use a separate producer to inspect a sequence without advancing production state.
+
+## Worker and Angular lifecycle
+
+The dedicated worker loads Wasm once and owns the active producer. Its TypeScript controller owns browser timers and can be tested with fake producers and a fake clock. One recursive timeout generates the configured total number of trades per batch. A separate timeout publishes dirty metrics when due. Normal publications are at least 250 ms apart. They send at most 50 aggregated records, reducing Wasm serialization, worker messages, and Angular rendering while every generated trade contributes to the totals. Initial and reset snapshots, Pause flushes, status acknowledgements, and errors are immediate.
+
+The root `MarketDataService` starts with the app and exposes immutable snapshots and applied settings through readonly Signals. Settings keeps edits in a local form and disables Apply for unchanged values unless the producer is in Error. Pause cancels future generation and flushes unpublished metrics before acknowledging. Resume uses the same producer and waits a full interval for the next batch. Each Apply request sends the complete configuration and a fresh run ID. The worker frees the old producer, starts empty, and acknowledges the new settings with its initial snapshot. The service commits settings on that acknowledgement. Run IDs and timer identity prevent stale commands, events, and callbacks from changing the current run. Route changes keep the same worker and producer. A reload starts with defaults.
+
+The displayed rate is theoretical. It is calculated as batch size × 1,000 / interval in milliseconds, giving 200 updates/s by default and up to 20,000 updates/s at the permitted maximum. Browser timer throttling and processing time can reduce actual throughput. The worker schedules no catch-up batches.
+
+## GitHub Pages
+
+[Repository](https://github.com/AlexZagatskiy/trading-dashboard) · [Live demo](https://alexzagatskiy.github.io/trading-dashboard/)
+
+The workflow runs Rust and Angular unit tests, builds with the Pages base path, publishes the browser output, and copies `index.html` to `404.html` for direct access to `/dashboard` and `/settings`. Angular bundles the dedicated worker and emits a content-hashed Wasm asset. The worker resolves that asset relative to its own module.
+
+To build and inspect the Pages layout locally, run the following. Serve the resulting files under the matching base path with a custom 404 response using the generated fallback.
 
 ```sh
-wasm_file=$(basename dist/trading-dashboard/browser/media/market_producer_bg-*.wasm)
-curl -I "http://127.0.0.1:4173/media/$wasm_file"
+npm run build -- --base-href /trading-dashboard/
+cp dist/trading-dashboard/browser/index.html dist/trading-dashboard/browser/404.html
+ls dist/trading-dashboard/browser/media/market_producer_bg-*.wasm
 ```
-
-Open [localhost:4173](http://127.0.0.1:4173/). Check that `/` redirects to `/dashboard`, the status reaches Running, and prices update. Pause the feed, edit Settings, and go back to confirm that the feed stays paused with the same prices. Return to Settings, edit the configuration, and apply to confirm that a fresh run starts and the dashboard shows the new instrument count. Direct route URLs on a static host require an SPA fallback to `index.html`.
-
-## Architecture
-
-The standalone Angular app starts one injectable Web Worker at startup. The worker imports wasm-pack's `web` bindings from the generated `wasm/market-producer/pkg/` directory via a TypeScript alias. Angular emits the imported Wasm binary as a file with a content hash in production builds. The worker resolves the emitted URL relative to its own module. A thin Wasm wrapper serializes native-testable Rust batches to JavaScript objects with `u32` numeric fields. The service keeps the latest batch in Signals and discards stale `runId` messages. Routing leaves the worker running.
-
-The root service also exposes `metrics`, `appliedSettings`, and `producerRunId` signals and `pause()` and `resume()` commands. Pause stops the current worker interval. Resume continues with the same Wasm producer and batch sequence. The dashboard reads snapshots through the existing `InstrumentMetrics` contract, and the compact table uses the run ID to clear row expansion on restart.
-
-Settings owns a reactive draft. Each slider uses the same form control as its numeric input and holds its last valid position during invalid edits. Reset restores the draft defaults. The router asks for confirmation before leaving Settings with unapplied changes, and confirming discards the draft. The Settings page disables Apply for a valid draft that matches the applied configuration.
-
-`MarketDataService.applySettings(settings)` validates the complete configuration and sends an initialization command for a new run to the existing worker. `isApplyingSettings` tracks acceptance. The service commits the configuration and clears the old snapshot on the new run's ready event. If initialization fails, the previous configuration and snapshot remain available, the producer reports Error, and the service can retry. The service also accepts a valid identical configuration as a new run.
-
-The proof of concept emits raw trades for up to 50 instruments from the same static catalog. The service fills last prices directly and uses that catalog to show the configured rows before trades arrive. Spread, VWAP, and imbalance are unavailable with this feed. Volume starts at zero and becomes unavailable (`null` in the metrics contract) once trades arrive because the feed does not supply an aggregate.
-
-## Pinned versions
-
-- Node.js 24.21.0, npm 12.2.0, Angular 22.3.3, Angular CLI and Build 22.3.1, TypeScript 6.0.3, RxJS 7.8.2, tslib 2.9.1
-- Tailwind CSS and its PostCSS plugin 4.3.5, PostCSS 8.5.35, Sass 1.108.2
-- Rust 1.100.1, wasm-pack 0.15.1, wasm-bindgen 0.2.130, serde 1.0.230, serde-wasm-bindgen 0.6.5
-- Vitest 5.1.2, jsdom 31.3.0, Prettier 3.10.3, ESLint 10.17.0, ESLint JS config 10.0.1, Angular ESLint 22.8.0, typescript-eslint 8.76.0

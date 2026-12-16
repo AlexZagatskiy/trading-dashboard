@@ -1,15 +1,17 @@
 import { computed, inject, Injectable, InjectionToken, OnDestroy, signal } from '@angular/core';
 import {
   DEFAULT_PRODUCER_SETTINGS,
-  InstrumentMetrics,
-  ProducerSettings,
-  ProducerStatus,
+  type InstrumentMetrics,
+  type ProducerSettings,
+  type ProducerStatus,
 } from '../models/market-data';
-import { MarketBatch, ProducerCommand, ProducerEvent } from '../models/market-worker-protocol';
-import instrumentCatalog from '../models/mock-instruments.txt';
+import {
+  isProducerEvent,
+  messageRunId,
+  type ProducerCommand,
+  type ProducerEvent,
+} from '../models/market-worker-protocol';
 import { isValidProducerSettings } from '../models/producer-settings';
-
-const instruments = instrumentCatalog.trim().split(/\r?\n/);
 
 interface PendingApply {
   settings: Readonly<ProducerSettings>;
@@ -17,24 +19,15 @@ interface PendingApply {
   reject: (error: Error) => void;
 }
 
-function initialMetrics(instrumentCount: number): InstrumentMetrics[] {
-  return instruments.slice(0, instrumentCount).map((instrument) => ({
-    instrument,
-    lastPriceCents: null,
-    spreadCents: null,
-    volume: 0,
-    vwapCents: null,
-    imbalance: null,
-  }));
-}
-
 export interface MarketWorker {
-  onmessage: ((event: MessageEvent<ProducerEvent>) => void) | null;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   onmessageerror: ((event: MessageEvent<unknown>) => void) | null;
   postMessage(message: ProducerCommand): void;
   terminate(): void;
 }
+
+class WorkerUnavailableError extends Error {}
 
 export const MARKET_WORKER_FACTORY = new InjectionToken<() => MarketWorker>(
   'Market producer worker factory',
@@ -42,7 +35,7 @@ export const MARKET_WORKER_FACTORY = new InjectionToken<() => MarketWorker>(
     providedIn: 'root',
     factory: () => () => {
       if (typeof Worker === 'undefined') {
-        throw new Error('Web Workers are unavailable in this browser.');
+        throw new WorkerUnavailableError('Web Workers are unavailable in this browser.');
       }
 
       return new Worker(new URL('../../workers/market-producer.worker', import.meta.url), {
@@ -57,171 +50,193 @@ export class MarketDataService implements OnDestroy {
   private readonly createWorker = inject(MARKET_WORKER_FACTORY);
   private readonly settingsState = signal(DEFAULT_PRODUCER_SETTINGS);
   private readonly pendingApply = signal<PendingApply | null>(null);
-  private readonly batchState = signal<MarketBatch | null>(null);
+  private readonly pendingStatus = signal<'paused' | 'running' | null>(null);
   private readonly statusState = signal<ProducerStatus>('initializing');
   private readonly errorState = signal<string | null>(null);
   private readonly runState = signal(0);
-  private readonly metricsState = signal<readonly InstrumentMetrics[]>(
-    initialMetrics(this.settingsState().instrumentCount),
-  );
-  private worker: MarketWorker | undefined;
-  private activeRunId = 0;
+  private readonly metricsState = signal<readonly Readonly<InstrumentMetrics>[]>(Object.freeze([]));
+  private worker?: MarketWorker;
+  private expectedRunId = 0;
+  private destroyed = false;
 
   readonly appliedSettings = this.settingsState.asReadonly();
   readonly isApplyingSettings = computed(() => this.pendingApply() !== null);
-  readonly latestBatch = this.batchState.asReadonly();
+  readonly isChangingStatus = computed(() => this.pendingStatus() !== null);
   readonly status = this.statusState.asReadonly();
   readonly errorMessage = this.errorState.asReadonly();
   readonly producerRunId = this.runState.asReadonly();
   readonly metrics = this.metricsState.asReadonly();
 
   start(): void {
-    if (this.worker) {
-      return;
-    }
-
-    const settings = this.appliedSettings();
-    this.resetMetrics(settings, this.activeRunId + 1);
-    this.beginRun(settings);
+    if (!this.destroyed && this.expectedRunId === 0) this.beginRun(this.appliedSettings());
   }
 
   applySettings(settings: Readonly<ProducerSettings>): Promise<void> {
-    if (this.pendingApply()) {
-      return Promise.reject(new Error('Producer settings are already being applied.'));
+    if (this.destroyed) {
+      return Promise.reject(new Error('The market data service stopped.'));
     }
     if (!isValidProducerSettings(settings)) {
       return Promise.reject(new Error('Enter valid producer settings before applying.'));
     }
 
     return new Promise((resolve, reject) => {
-      const requestedSettings = { ...settings };
+      const requestedSettings = Object.freeze({ ...settings });
+      this.rejectApply('A newer producer configuration was requested.');
       this.pendingApply.set({ settings: requestedSettings, resolve, reject });
       this.beginRun(requestedSettings);
     });
   }
 
+  pause(): void {
+    this.changeStatus('pause', 'running', 'paused');
+  }
+
+  resume(): void {
+    this.changeStatus('resume', 'paused', 'running');
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.terminateWorker();
+    this.pendingStatus.set(null);
+    this.rejectApply('The market data service stopped.');
+  }
+
   private beginRun(settings: Readonly<ProducerSettings>): void {
-    const runId = ++this.activeRunId;
+    const runId = ++this.expectedRunId;
     this.statusState.set('initializing');
     this.errorState.set(null);
+    this.pendingStatus.set(null);
 
     try {
       const worker = (this.worker ??= this.connectWorker());
-      worker.postMessage({ type: 'init', runId, settings: { ...settings } });
+      worker.postMessage({ type: 'init', runId, settings });
     } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      this.fail(`Could not start the market worker: ${details}`);
+      this.failWorker(
+        error instanceof WorkerUnavailableError
+          ? error.message
+          : 'Could not start the market worker.',
+        error,
+      );
     }
   }
 
   private connectWorker(): MarketWorker {
     const worker = this.createWorker();
     worker.onmessage = ({ data }) => {
-      const matchesRun =
-        data.runId === this.activeRunId || (data.type === 'error' && data.runId === undefined);
-      if (this.worker === worker && matchesRun) {
+      if (this.worker !== worker || this.status() === 'error') return;
+      const runId = messageRunId(data);
+      if (runId !== undefined && runId !== this.expectedRunId) return;
+
+      if (isProducerEvent(data)) {
         this.handleEvent(data);
+      } else {
+        this.failWorker('Received an invalid message from the market worker.', data);
       }
     };
     worker.onerror = (event) => {
-      if (this.worker === worker) {
-        this.fail(`Market worker failed: ${event.message || 'unknown worker error'}`);
-      }
+      if (this.worker !== worker) return;
+      event.preventDefault();
+      this.failWorker('The market worker stopped unexpectedly.', event.error ?? event.message);
     };
     worker.onmessageerror = () => {
       if (this.worker === worker) {
-        this.fail('Could not decode a message from the market worker.');
+        this.failWorker('Could not decode a message from the market worker.');
       }
     };
     return worker;
   }
 
-  pause(): void {
-    if (this.status() === 'running' && this.sendWorkerCommand('pause')) {
-      this.statusState.set('paused');
-    }
-  }
-
-  resume(): void {
-    if (this.status() === 'paused' && this.sendWorkerCommand('resume')) {
-      this.statusState.set('running');
-    }
-  }
-
-  ngOnDestroy(): void {
-    this.terminateWorker();
-    this.pendingApply()?.reject(new Error('The market data service stopped.'));
-    this.pendingApply.set(null);
-  }
-
   private handleEvent(event: ProducerEvent): void {
     switch (event.type) {
       case 'ready': {
+        if (this.status() !== 'initializing') return;
         const pending = this.pendingApply();
-        if (pending) {
-          this.settingsState.set(pending.settings);
-          this.resetMetrics(pending.settings, event.runId);
-          this.pendingApply.set(null);
-          pending.resolve();
+        const settings = pending?.settings ?? this.appliedSettings();
+        if (
+          event.metrics.length !== settings.instrumentCount ||
+          event.metrics.some(
+            (row) =>
+              row.volume !== 0 ||
+              row.lastPriceCents !== null ||
+              row.spreadCents !== null ||
+              row.vwapCents !== null ||
+              row.imbalance !== null,
+          )
+        ) {
+          this.failWorker('The market worker returned an invalid initial snapshot.');
+          return;
         }
+
+        this.publishMetrics(event.metrics);
+        this.runState.set(event.runId);
+        this.settingsState.set(settings);
         this.statusState.set('running');
+        this.pendingApply.set(null);
+        pending?.resolve();
         break;
       }
-      case 'batch': {
-        if (this.status() !== 'running') {
-          break;
+      case 'snapshot': {
+        if (this.status() !== 'running') return;
+        const previous = this.metrics();
+        if (
+          previous.length !== event.metrics.length ||
+          event.metrics.some((row, index) => row.instrument !== previous[index].instrument)
+        ) {
+          this.failWorker('The market worker returned an unexpected instrument set.');
+          return;
         }
-        this.batchState.set({ updates: event.updates, batchNumber: event.batchNumber });
-        if (event.updates.length) {
-          // The proof of concept publishes raw trades. Only the last price is available directly.
-          const lastPrices = new Map(
-            event.updates.map(({ instrument, priceCents }) => [instrument, priceCents]),
-          );
-          this.metricsState.update((snapshot) =>
-            snapshot.map((metrics) => {
-              const lastPriceCents = lastPrices.get(metrics.instrument);
-              return lastPriceCents === undefined
-                ? metrics
-                : { ...metrics, lastPriceCents, volume: null };
-            }),
-          );
-        }
+        this.publishMetrics(event.metrics);
         break;
       }
+      case 'status':
+        if (this.pendingStatus() === event.status) {
+          this.statusState.set(event.status);
+          this.pendingStatus.set(null);
+        }
+        break;
       case 'error':
-        this.fail(event.message);
+        this.fail(event.message || 'The market data producer stopped unexpectedly.');
         break;
     }
   }
 
-  private resetMetrics(settings: Readonly<ProducerSettings>, runId: number): void {
-    this.runState.set(runId);
-    this.batchState.set(null);
-    this.metricsState.set(initialMetrics(settings.instrumentCount));
+  private publishMetrics(metrics: InstrumentMetrics[]): void {
+    this.metricsState.set(Object.freeze(metrics.map((row) => Object.freeze({ ...row }))));
   }
 
-  private sendWorkerCommand(command: 'pause' | 'resume'): boolean {
-    if (!this.worker) {
-      return false;
-    }
+  private changeStatus(
+    command: 'pause' | 'resume',
+    from: 'running' | 'paused',
+    to: 'paused' | 'running',
+  ): void {
+    if (!this.worker || this.status() !== from || this.pendingStatus()) return;
 
+    this.pendingStatus.set(to);
     try {
-      this.worker.postMessage({ type: command, runId: this.producerRunId() });
-      return true;
+      this.worker.postMessage({ type: command, runId: this.expectedRunId });
     } catch (error) {
-      const details = error instanceof Error ? error.message : String(error);
-      this.fail(`Could not ${command} the market worker: ${details}`);
-      return false;
+      this.failWorker(`Could not ${command} the market worker.`, error);
     }
+  }
+
+  private rejectApply(message: string): void {
+    const pending = this.pendingApply();
+    this.pendingApply.set(null);
+    pending?.reject(new Error(message));
   }
 
   private fail(message: string): void {
-    this.terminateWorker();
-    const error = message || 'The market data producer stopped unexpectedly.';
-    this.errorState.set(error);
+    this.errorState.set(message);
     this.statusState.set('error');
-    this.pendingApply()?.reject(new Error(error));
-    this.pendingApply.set(null);
+    this.pendingStatus.set(null);
+    this.rejectApply(message);
+  }
+
+  private failWorker(message: string, diagnostic?: unknown): void {
+    if (diagnostic !== undefined) console.error(message, diagnostic);
+    this.terminateWorker();
+    this.fail(message);
   }
 
   private terminateWorker(): void {

@@ -1,3 +1,14 @@
+thead,
+tbody {
+  // Match column widths when a classic scrollbar takes up space in the body.
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+tbody {
+  scrollbar-color: var(--border) transparent;
+}
+
 th,
 td {
   padding: 0.875rem clamp(0.75rem, 2.1vw, 2rem);
@@ -7,10 +18,6 @@ td {
 }
 
 thead th {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
-  background: var(--surface-raised);
   font-size: 0.875rem;
   font-weight: 650;
 }
@@ -36,10 +43,6 @@ tbody tr:last-child > * {
 
   thead th {
     font-size: 1rem;
-  }
-
-  tbody {
-    font-size: 1.125rem;
   }
 }
 
@@ -89,10 +92,6 @@ tbody tr:last-child > * {
 
     dt {
       color: var(--text-secondary);
-    }
-
-    dd {
-      font-weight: 650;
     }
   }
 }

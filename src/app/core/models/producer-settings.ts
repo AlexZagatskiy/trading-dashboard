@@ -24,10 +24,16 @@ export function producerSettingError(setting: ProducerSetting, value: unknown) {
   return value < min || value > max ? 'range' : null;
 }
 
-export function isValidProducerSettings(
-  values: Readonly<Record<ProducerSetting, number | null>>,
-): values is Readonly<ProducerSettings> {
-  return settingNames.every((name) => producerSettingError(name, values[name]) === null);
+export function isValidProducerSettings(values: unknown): values is Readonly<ProducerSettings> {
+  return (
+    typeof values === 'object' &&
+    values !== null &&
+    settingNames.every(
+      (name) =>
+        name in values &&
+        producerSettingError(name, (values as Record<string, unknown>)[name]) === null,
+    )
+  );
 }
 
 export function sameProducerSettings(

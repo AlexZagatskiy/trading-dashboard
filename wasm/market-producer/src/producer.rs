@@ -1,135 +1,200 @@
-use serde::Serialize;
+use crate::{
+    generator::{Generator, MarketUpdate},
+    metrics::{Accumulator, InstrumentMetrics},
+};
 
-const SYMBOLS: &str = include_str!("../../../src/app/core/models/mock-instruments.txt");
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct MarketUpdate {
-    instrument: &'static str,
-    price_cents: u32,
-    trade_quantity: u32,
-    bid_cents: u32,
-    ask_cents: u32,
-    bid_quantity: u32,
-    ask_quantity: u32,
-}
+const MAX_INSTRUMENTS: u32 = 50;
+const MAX_BATCH_SIZE: u32 = 1_000;
 
 pub(crate) struct Producer {
-    instruments: Vec<&'static str>,
-    next_instrument: u32,
-    tick: u32,
+    generator: Generator,
+    accumulators: Vec<Accumulator>,
 }
 
 impl Producer {
-    pub(crate) fn new(instrument_count: u32) -> Result<Self, &'static str> {
-        if !(1..=SYMBOLS.lines().count() as u32).contains(&instrument_count) {
-            return Err("Instrument count must fit the available catalog.");
+    pub fn new(instrument_count: u32, seed: u64) -> Result<Self, &'static str> {
+        if !(1..=MAX_INSTRUMENTS).contains(&instrument_count) {
+            return Err("Instrument count must be between 1 and 50.");
         }
-
+        let generator = Generator::new(instrument_count as usize, seed);
+        let accumulators = generator
+            .symbols()
+            .map(|_| Accumulator::default())
+            .collect();
         Ok(Self {
-            instruments: SYMBOLS.lines().take(instrument_count as usize).collect(),
-            next_instrument: 0,
-            tick: 0,
+            generator,
+            accumulators,
         })
     }
 
-    pub(crate) fn generate_batch(&mut self, size: u32) -> Vec<MarketUpdate> {
-        let mut updates = Vec::with_capacity(size as usize);
+    /// Advances the simulation and RNG without recording trades in the accumulators.
+    pub fn generate_batch(&mut self, size: u32) -> Result<Vec<MarketUpdate>, &'static str> {
+        validate_batch_size(size)?;
+        Ok((0..size).map(|_| self.generator.next_update().1).collect())
+    }
+
+    pub fn generate_and_accumulate(&mut self, size: u32) -> Result<(), &'static str> {
+        validate_batch_size(size)?;
         for _ in 0..size {
-            let instrument = self.next_instrument;
-            let tick = self.tick;
-            let bid_cents = 10_000 + instrument * 1_000 + tick % 997;
-            let ask_cents = bid_cents + 2;
-            let price_cents = if tick.is_multiple_of(2) {
-                bid_cents
-            } else {
-                ask_cents
-            };
-
-            updates.push(MarketUpdate {
-                instrument: self.instruments[instrument as usize],
-                price_cents,
-                trade_quantity: 1 + tick % 50,
-                bid_cents,
-                ask_cents,
-                bid_quantity: tick % 31,
-                ask_quantity: (tick % 47 + 11) % 47,
-            });
-
-            self.next_instrument = (instrument + 1) % self.instruments.len() as u32;
-            self.tick = tick.wrapping_add(1);
+            let (index, update) = self.generator.next_update();
+            // The caller must retire this run on error. Earlier trades may have been recorded.
+            self.accumulators[index].record(update)?;
         }
-        updates
+        Ok(())
+    }
+
+    pub fn metrics(&self) -> Vec<InstrumentMetrics> {
+        self.generator
+            .symbols()
+            .zip(&self.accumulators)
+            .map(|(symbol, accumulator)| accumulator.snapshot(symbol))
+            .collect()
+    }
+}
+
+fn validate_batch_size(size: u32) -> Result<(), &'static str> {
+    if (1..=MAX_BATCH_SIZE).contains(&size) {
+        Ok(())
+    } else {
+        Err("Batch size must be between 1 and 1000.")
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{HashMap, HashSet};
+
     use super::*;
+    use crate::generator::MAX_MOVE_CENTS;
 
     #[test]
-    fn returns_requested_batch_size_including_zero() {
-        let mut producer = Producer::new(5).unwrap();
-        for size in [0, 1, 100] {
-            assert_eq!(producer.generate_batch(size).len(), size as usize);
+    fn generates_valid_updates_at_all_configuration_boundaries() {
+        for count in [1, 5, 50] {
+            let mut producer = Producer::new(count, 7).unwrap();
+            let metrics = producer.metrics();
+            let configured: HashSet<_> = metrics.iter().map(|row| row.instrument).collect();
+            assert_eq!(metrics.len(), count as usize);
+            assert_eq!(configured.len(), count as usize);
+            for size in [1, 100, 1_000] {
+                let updates = producer.generate_batch(size).unwrap();
+                assert_eq!(updates.len(), size as usize);
+                for trade in updates {
+                    assert!(configured.contains(trade.instrument));
+                    assert!(trade.bid_cents >= 95);
+                    assert!(trade.ask_cents <= 100_005);
+                    assert!(trade.bid_cents < trade.ask_cents);
+                    assert!([trade.bid_cents, trade.ask_cents].contains(&trade.price_cents));
+                    assert!((1..=500).contains(&trade.trade_quantity));
+                    assert!(trade.bid_quantity <= 2_000);
+                    assert!(trade.ask_quantity <= 2_000);
+                }
+            }
         }
     }
 
     #[test]
-    fn successive_batches_continue_the_deterministic_sequence() {
-        let mut producer = Producer::new(5).unwrap();
-        let first = producer.generate_batch(7);
-        let second = producer.generate_batch(7);
-
+    fn repeats_the_same_seed_and_evolves_each_instrument_across_batches() {
+        let mut producer = Producer::new(5, 42).unwrap();
+        let first = producer.generate_batch(500).unwrap();
+        let second = producer.generate_batch(500).unwrap();
         assert_ne!(first, second);
+        let sequence: Vec<_> = first.into_iter().chain(second).collect();
         assert_eq!(
-            Producer::new(5).unwrap().generate_batch(14),
-            first.into_iter().chain(second).collect::<Vec<_>>()
+            sequence,
+            Producer::new(5, 42).unwrap().generate_batch(1_000).unwrap()
+        );
+        assert_ne!(
+            sequence,
+            Producer::new(5, 43).unwrap().generate_batch(1_000).unwrap()
+        );
+
+        let mut mids = HashMap::new();
+        let mut moved = false;
+        for update in sequence {
+            let mid = ((update.bid_cents + update.ask_cents) / 2) as i32;
+            if let Some(previous) = mids.insert(update.instrument, mid) {
+                let movement: i32 = mid - previous;
+                assert!(movement.abs() <= MAX_MOVE_CENTS);
+                moved |= movement != 0;
+            } else {
+                assert!((2_488..=25_012).contains(&mid));
+            }
+        }
+        assert!(moved);
+    }
+
+    #[test]
+    fn rejects_invalid_arguments_without_advancing_the_generator() {
+        for count in [0, 51, u32::MAX] {
+            assert!(Producer::new(count, 0).is_err());
+        }
+        let mut producer = Producer::new(5, 15).unwrap();
+        for size in [0, 1_001, u32::MAX] {
+            assert!(producer.generate_batch(size).is_err());
+            assert!(producer.generate_and_accumulate(size).is_err());
+        }
+        assert_eq!(
+            producer.generate_batch(9).unwrap(),
+            Producer::new(5, 15).unwrap().generate_batch(9).unwrap()
         );
     }
 
     #[test]
-    fn rejects_invalid_instrument_counts() {
-        let catalog_size = SYMBOLS.lines().count() as u32;
-        for count in [0, catalog_size + 1, u32::MAX] {
-            assert!(Producer::new(count).is_err());
+    fn accumulates_each_trade_once_in_stable_instrument_order() {
+        let mut production = Producer::new(50, 12).unwrap();
+        let mut raw = Producer::new(50, 12).unwrap();
+        let initial = raw.metrics();
+        let mut trades = Vec::new();
+        for size in [1, 1_000, 7] {
+            trades.extend(raw.generate_batch(size).unwrap());
+            production.generate_and_accumulate(size).unwrap();
+
+            let snapshot = production.metrics();
+            assert_eq!(snapshot, production.metrics());
+            for (row, empty) in snapshot.iter().zip(&initial) {
+                assert_eq!(row.instrument, empty.instrument);
+                let own_trades: Vec<_> = trades
+                    .iter()
+                    .filter(|trade| trade.instrument == row.instrument)
+                    .collect();
+                let volume: u64 = own_trades
+                    .iter()
+                    .map(|trade| u64::from(trade.trade_quantity))
+                    .sum();
+                assert_eq!(row.volume, volume);
+                if let Some(latest) = own_trades.last() {
+                    let notional: u64 = own_trades
+                        .iter()
+                        .map(|trade| u64::from(trade.price_cents) * u64::from(trade.trade_quantity))
+                        .sum();
+                    assert_eq!(row.last_price_cents, Some(latest.price_cents));
+                    assert_eq!(row.spread_cents, Some(latest.ask_cents - latest.bid_cents));
+                    assert_eq!(row.vwap_cents, Some(notional as f64 / volume as f64));
+                } else {
+                    assert_eq!(row, empty);
+                }
+            }
         }
-        for count in [1, catalog_size] {
-            assert!(Producer::new(count).is_ok());
-        }
+        assert_eq!(raw.metrics(), initial);
+        assert_eq!(Producer::new(50, 12).unwrap().metrics(), initial);
+        assert_eq!(
+            production.generate_batch(10).unwrap(),
+            raw.generate_batch(10).unwrap()
+        );
     }
 
     #[test]
-    fn visits_each_catalog_instrument_when_configured_at_maximum() {
-        let symbols: Vec<_> = SYMBOLS.lines().collect();
-        let updates = Producer::new(symbols.len() as u32)
-            .unwrap()
-            .generate_batch(symbols.len() as u32);
+    fn raw_trades_advance_market_state_without_entering_the_totals() {
+        let mut mixed = Producer::new(1, 1).unwrap();
+        let mut raw = Producer::new(1, 1).unwrap();
+        mixed.generate_batch(7).unwrap();
+        mixed.generate_and_accumulate(3).unwrap();
         assert_eq!(
-            updates
+            mixed.metrics()[0].volume,
+            raw.generate_batch(10).unwrap()[7..]
                 .iter()
-                .map(|update| update.instrument)
-                .collect::<Vec<_>>(),
-            symbols
+                .map(|trade| u64::from(trade.trade_quantity))
+                .sum::<u64>()
         );
-    }
-
-    #[test]
-    fn updates_use_configured_symbols_and_consistent_prices() {
-        let mut producer = Producer::new(3).unwrap();
-        for update in producer.generate_batch(100) {
-            assert!(
-                SYMBOLS
-                    .lines()
-                    .take(3)
-                    .any(|symbol| symbol == update.instrument)
-            );
-            assert!(update.bid_cents > 0);
-            assert!(update.bid_cents < update.ask_cents);
-            assert!(
-                update.price_cents == update.bid_cents || update.price_cents == update.ask_cents
-            );
-            assert!(update.trade_quantity > 0);
-        }
     }
 }

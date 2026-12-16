@@ -11,10 +11,9 @@ import { MarketImbalance } from '../market-imbalance/market-imbalance';
   styleUrl: './market-table.scss',
   host: {
     class:
-      'relative block min-h-0 overflow-auto rounded-(--radius) border border-(--border) bg-(--surface)',
+      'flex min-h-0 flex-col overflow-hidden rounded-(--radius) border border-(--border) bg-(--surface)',
     role: 'region',
     'aria-label': 'Market metrics table scroll area',
-    tabindex: '0',
   },
 })
 export class MarketTable {

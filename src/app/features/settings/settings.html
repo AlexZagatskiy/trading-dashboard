@@ -22,12 +22,9 @@
           <div>
             <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:gap-5">
               <div
-                class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:gap-4"
+                class="grid min-w-0 grid-cols-[3ch_minmax(0,1fr)_5ch] items-center gap-2 tabular-nums sm:gap-4"
               >
-                <span
-                  class="text-xs text-(--text-secondary) tabular-nums sm:text-sm"
-                  aria-hidden="true"
-                >
+                <span class="text-xs text-(--text-secondary) sm:text-sm" aria-hidden="true">
                   {{ field.min | number }}
                 </span>
                 <label [for]="field.key + '-slider'" class="sr-only"
@@ -47,11 +44,12 @@
                   "
                   [attr.aria-describedby]="descriptions"
                   [attr.aria-valuetext]="field.unit ? field.sliderValue() + ' milliseconds' : null"
-                  (input)="moveSlider(field.key, $event)"
+                  (input)="moveSlider(field, $event)"
+                  (keydown)="stepSlider(field, $event)"
                   (blur)="field.control.markAsTouched()"
                 />
                 <span
-                  class="text-xs text-(--text-secondary) tabular-nums sm:text-sm"
+                  class="text-end text-xs text-(--text-secondary) sm:text-sm"
                   aria-hidden="true"
                 >
                   {{ field.max | number }}
@@ -126,40 +124,41 @@
       </section>
     </div>
 
-    <p class="my-3 text-sm text-(--text-secondary) flex justify-between gap-4" id="apply-consequence">
-      <span>
-        Applying settings starts a new run and clears accumulated metrics.
-      </span>
+    <p
+      class="my-3 text-sm text-(--text-secondary) flex justify-between gap-4"
+      id="apply-consequence"
+    >
+      <span> Applying settings starts a new run and clears accumulated metrics. </span>
       <span
         class="flex min-h-6 items-center justify-end gap-2 text-sm text-(--text-secondary)"
         role="status"
       >
-      @if (!isApplying()) {
-        @if (!isValid() || hasChanges()) {
-          <span
-            class="form-status-dot size-2 rounded-full"
-            [class.invalid]="!isValid()"
-            aria-hidden="true"
-          ></span>
-        } @else {
-          <svg
-            class="size-4 text-(--positive)"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="m5 12 4 4L19 6" />
-          </svg>
+        @if (!isApplying()) {
+          @if (!isValid() || hasChanges()) {
+            <span
+              class="form-status-dot size-2 rounded-full"
+              [class.invalid]="!isValid()"
+              aria-hidden="true"
+            ></span>
+          } @else {
+            <svg
+              class="size-4 text-(--positive)"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m5 12 4 4L19 6" />
+            </svg>
+          }
         }
-      }
         {{ formStatus() }}
-    </span>
+      </span>
     </p>
-    @if (applyError(); as message) {
+    @if (errorMessage(); as message) {
       <p class="mt-2 text-sm text-(--negative)" role="alert">{{ message }}</p>
     }
 
@@ -199,14 +198,14 @@
         Back to Dashboard
       </a>
 
-        <button
-          class="btn btn-primary"
-          type="submit"
-          [disabled]="!canApply()"
-          aria-describedby="apply-consequence"
-        >
-          Apply Changes
-        </button>
+      <button
+        class="btn btn-primary"
+        type="submit"
+        [disabled]="!canApply()"
+        aria-describedby="apply-consequence"
+      >
+        Apply Changes
+      </button>
     </div>
   </form>
 </main>

@@ -2,7 +2,6 @@
   gap: 0.25em;
   min-inline-size: 5.35ch;
   color: var(--text-secondary);
-  font-weight: 650;
 }
 
 [data-direction='positive'] {
@@ -11,8 +10,4 @@
 
 [data-direction='negative'] {
   color: var(--negative);
-}
-
-.arrow {
-  font-size: 1.2em;
 }

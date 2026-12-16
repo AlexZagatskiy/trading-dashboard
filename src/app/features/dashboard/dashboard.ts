@@ -21,7 +21,9 @@ export class Dashboard {
   protected readonly producerRunId = this.marketData.producerRunId;
 
   protected readonly canToggle = computed(
-    () => this.status() === 'running' || this.status() === 'paused',
+    () =>
+      !this.marketData.isChangingStatus() &&
+      (this.status() === 'running' || this.status() === 'paused'),
   );
 
   protected toggleProducer(): void {

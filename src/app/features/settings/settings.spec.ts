@@ -45,7 +45,13 @@ describe('Settings', () => {
     fixture.detectChanges();
   }
 
+  function advancePreview(ms = 150): void {
+    vi.advanceTimersByTime(ms);
+    fixture.detectChanges();
+  }
+
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     applySettings.mockReset().mockImplementation(async (settings) => {
       appliedSettings.set(settings);
     });
@@ -62,6 +68,7 @@ describe('Settings', () => {
           useValue: {
             appliedSettings,
             isApplyingSettings,
+            isChangingStatus: signal(false),
             status,
             metrics,
             errorMessage: signal(null),
@@ -78,6 +85,7 @@ describe('Settings', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   async function openSettings(): Promise<void> {
@@ -85,7 +93,7 @@ describe('Settings', () => {
     fixture.detectChanges();
   }
 
-  it('initializes all controls from the applied defaults and disables both unchanged actions', async () => {
+  it('initializes controls from the defaults and blocks submission of an unchanged draft', async () => {
     await openSettings();
     for (const [key, value] of Object.entries(DEFAULT_PRODUCER_SETTINGS)) {
       expect(numberInput(key as keyof ProducerSettings).valueAsNumber).toBe(value);
@@ -97,6 +105,18 @@ describe('Settings', () => {
     expect(applyButton().disabled).toBe(true);
     expect(resetButton().disabled).toBe(true);
     expect(rate()).toContain('≈ 200 updates/s');
+    submit();
+    expect(applySettings).not.toHaveBeenCalled();
+  });
+
+  it('lets an unchanged configuration be retried after a producer error', async () => {
+    status.set('error');
+    await openSettings();
+
+    expect(formStatus()).toBe('No changes');
+    expect(applyButton().disabled).toBe(false);
+    submit();
+    expect(applySettings).toHaveBeenCalledExactlyOnceWith(DEFAULT_PRODUCER_SETTINGS);
   });
 
   it.each([
@@ -155,6 +175,7 @@ describe('Settings', () => {
     expect(numberInput('updatesPerBatch').valueAsNumber).toBe(275);
     expect(root.querySelector('#updatesPerBatch-error')).toBeNull();
     expect(formStatus()).toBe('Unsaved changes');
+    advancePreview();
     expect(rate()).toContain('≈ 550 updates/s');
   });
 
@@ -168,12 +189,63 @@ describe('Settings', () => {
     expect(applyButton().disabled).toBe(true);
     enter(slider('updatesPerBatch'), '1');
     expect(applyButton().disabled).toBe(false);
+    advancePreview();
     expect(rate()).toContain('≈ 2 updates/s');
     enter(numberInput('batchInterval'), '75');
+    advancePreview();
     expect(rate()).toContain('≈ 13.33 updates/s');
     enter(numberInput('batchInterval'), '0');
     expect(rate()).toContain('—');
     expect(applySettings).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['updatesPerBatch', 237, 225, 250],
+    ['batchInterval', 568, 550, 600],
+  ] as const)(
+    'uses coarser slider steps for %s and keeps typed integers exact',
+    async (key, typed, lower, higher) => {
+      await openSettings();
+      enter(numberInput(key), String(typed));
+      expect(slider(key).valueAsNumber).toBe(typed);
+
+      slider(key).dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }),
+      );
+      fixture.detectChanges();
+      expect(numberInput(key).valueAsNumber).toBe(higher);
+      expect(slider(key).valueAsNumber).toBe(higher);
+
+      enter(slider(key), String(typed));
+      expect(numberInput(key).valueAsNumber).toBe(lower);
+      expect(slider(key).valueAsNumber).toBe(lower);
+
+      enter(slider(key), slider(key).min);
+      expect(numberInput(key).value).toBe(slider(key).min);
+      enter(slider(key), slider(key).max);
+      expect(numberInput(key).value).toBe(slider(key).max);
+    },
+  );
+
+  it('updates the rate after 150 ms of quiet and clears invalid rates immediately', async () => {
+    await openSettings();
+    enter(slider('updatesPerBatch'), '250');
+    advancePreview(100);
+    expect(rate()).toContain('≈ 200 updates/s');
+    enter(slider('batchInterval'), '1000');
+    advancePreview(100);
+    expect(rate()).toContain('≈ 200 updates/s');
+    enter(slider('instrumentCount'), '25');
+    advancePreview(49);
+    expect(rate()).toContain('≈ 200 updates/s');
+    advancePreview(1);
+    expect(rate()).toContain('≈ 250 updates/s');
+
+    enter(numberInput('batchInterval'), '1250');
+    enter(numberInput('batchInterval'), '');
+    expect(rate()).toContain('—');
+    advancePreview();
+    expect(rate()).toContain('—');
   });
 
   it('restores valid draft defaults without applying or changing the paused producer', async () => {
@@ -181,6 +253,7 @@ describe('Settings', () => {
     status.set('paused');
     await openSettings();
     expect(formStatus()).toBe('No changes');
+    expect(applyButton().disabled).toBe(true);
     expect(numberInput('instrumentCount').valueAsNumber).toBe(8);
     expect(slider('updatesPerBatch').valueAsNumber).toBe(240);
     expect(numberInput('batchInterval').valueAsNumber).toBe(750);
@@ -199,6 +272,7 @@ describe('Settings', () => {
     expect(root.querySelector('#batchInterval-error')).toBeNull();
     expect(applySettings).not.toHaveBeenCalled();
     expect(status()).toBe('paused');
+    advancePreview();
     expect(rate()).toContain('≈ 200 updates/s');
   });
 
@@ -270,9 +344,9 @@ describe('Settings', () => {
       {
         instrument: 'ALTO',
         lastPriceCents: 5000,
-        spreadCents: null,
-        volume: null,
-        vwapCents: null,
+        spreadCents: 2,
+        volume: 5,
+        vwapCents: 5000,
         imbalance: null,
       },
     ];

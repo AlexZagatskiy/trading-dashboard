@@ -11,8 +11,8 @@ export function formatCurrency(cents: number | null): string {
   return cents === null ? unavailable : currency.format(cents / 100);
 }
 
-export function formatVolume(volume: number | null): string {
-  return volume === null ? unavailable : integer.format(volume);
+export function formatVolume(volume: number): string {
+  return integer.format(volume);
 }
 
 export function formatImbalance(value: number | null) {

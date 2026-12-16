@@ -1,9 +1,12 @@
-<table class="w-full table-fixed border-separate border-spacing-0 tabular-nums">
+<table
+  role="table"
+  class="flex min-h-0 w-full flex-col border-separate border-spacing-0 text-base tabular-nums"
+>
   <caption class="sr-only">
     Instrument market metrics. Prices and spreads are in US dollars.
   </caption>
-  <thead>
-    <tr>
+  <thead role="rowgroup" class="block flex-none overflow-hidden bg-(--surface-raised)">
+    <tr role="row" class="table w-full table-fixed">
       <th scope="col">Instrument</th>
       <th scope="col">Last Price</th>
       <th scope="col" class="hidden md:table-cell">Spread</th>
@@ -22,17 +25,29 @@
       </th>
     </tr>
   </thead>
-  <tbody>
+  <tbody
+    role="rowgroup"
+    tabindex="0"
+    class="block min-h-0 overflow-auto focus-visible:-outline-offset-2"
+  >
     @for (instrument of rows(); track instrument.instrument) {
       @let isExpanded = expanded().has(instrument.instrument);
-      <tr class="instrument-row hover:bg-(--row-hover)" [class.expanded]="isExpanded">
-        <th scope="row" class="font-bold">{{ instrument.instrument }}</th>
-        <td class="last-price font-bold">{{ instrument.lastPrice }}</td>
+      <tr
+        role="row"
+        class="instrument-row table w-full table-fixed hover:bg-(--row-hover)"
+        [class.expanded]="isExpanded"
+      >
+        <th scope="row" class="truncate font-bold" [title]="instrument.instrument">
+          {{ instrument.instrument }}
+        </th>
+        <td class="last-price">{{ instrument.lastPrice }}</td>
         <td class="hidden md:table-cell">{{ instrument.spread }}</td>
-        <td class="hidden md:table-cell">{{ instrument.volume }}</td>
+        <td class="hidden truncate md:table-cell" [title]="instrument.volume">
+          {{ instrument.volume }}
+        </td>
         <td class="hidden md:table-cell">{{ instrument.vwap }}</td>
         <td><app-market-imbalance [value]="instrument.imbalance" /></td>
-        <td class="disclosure-column md:hidden">
+        <td class="disclosure-column w-11 md:hidden">
           <button
             type="button"
             class="disclosure grid min-h-11 w-11 cursor-pointer place-items-center"
@@ -56,13 +71,17 @@
         </td>
       </tr>
       @if (isExpanded) {
-        <tr class="detail-row md:hidden" [id]="instrument.detailId">
+        <tr
+          role="row"
+          class="detail-row table w-full table-fixed md:hidden"
+          [id]="instrument.detailId"
+        >
           <td colspan="4">
             <dl class="grid grid-cols-2 gap-x-3 gap-y-1">
               <dt>Spread</dt>
               <dd>{{ instrument.spread }}</dd>
               <dt>Volume</dt>
-              <dd>{{ instrument.volume }}</dd>
+              <dd class="truncate" [title]="instrument.volume">{{ instrument.volume }}</dd>
               <dt><abbr title="Volume-weighted average price">VWAP</abbr></dt>
               <dd>{{ instrument.vwap }}</dd>
             </dl>

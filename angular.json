@@ -24,8 +24,7 @@
             "tsConfig": "tsconfig.app.json",
             "inlineStyleLanguage": "scss",
             "loader": {
-              ".wasm": "file",
-              ".txt": "text"
+              ".wasm": "file"
             },
             "styles": ["src/tailwind.css", "src/styles.scss"]
           },

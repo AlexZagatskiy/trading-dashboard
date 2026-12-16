@@ -4,11 +4,11 @@ export interface ProducerSettings {
   batchInterval: number;
 }
 
-export const DEFAULT_PRODUCER_SETTINGS: Readonly<ProducerSettings> = {
+export const DEFAULT_PRODUCER_SETTINGS: Readonly<ProducerSettings> = Object.freeze({
   instrumentCount: 5,
   updatesPerBatch: 100,
   batchInterval: 500,
-};
+});
 
 export interface MarketUpdate {
   instrument: string;
@@ -24,7 +24,7 @@ export interface InstrumentMetrics {
   instrument: string;
   lastPriceCents: number | null;
   spreadCents: number | null;
-  volume: number | null;
+  volume: number;
   // Fractional cents are rounded only for presentation.
   vwapCents: number | null;
   imbalance: number | null;

@@ -68,6 +68,7 @@ describe('Dashboard', () => {
           provide: MarketDataService,
           useValue: {
             status,
+            isChangingStatus: signal(false),
             metrics,
             appliedSettings,
             isApplyingSettings: signal(false),
@@ -91,7 +92,7 @@ describe('Dashboard', () => {
     fixture.detectChanges();
 
     const rows = root.querySelectorAll<HTMLTableRowElement>('tbody tr');
-    expect(rows[0].cells[0].textContent).toBe('ALTO');
+    expect(rows[0].cells[0].textContent?.trim()).toBe('ALTO');
     expect(
       Array.from(rows[0].cells)
         .slice(1, 5)
@@ -104,6 +105,17 @@ describe('Dashboard', () => {
         .map((cell) => cell.textContent?.trim()),
     ).toEqual(['—', '—', '0', '—']);
     expect(rows[1].querySelector('.indicator')?.textContent?.trim()).toBe('—');
+  });
+
+  it('keeps the full instrument name available when the row label is truncated', () => {
+    const instrument = 'ALTO International Markets Preferred Shares';
+    metrics.set([{ ...traded, instrument }]);
+    fixture.detectChanges();
+
+    const nameCell = root.querySelector('tbody th[scope="row"]')!;
+    expect(nameCell.classList.contains('truncate')).toBe(true);
+    expect(nameCell.textContent?.trim()).toBe(instrument);
+    expect(nameCell.getAttribute('title')).toBe(instrument);
   });
 
   it.each([
@@ -121,7 +133,9 @@ describe('Dashboard', () => {
       const indicator = root.querySelector('.indicator')!;
       expect(indicator.getAttribute('data-direction')).toBe(direction);
       expect(indicator.textContent).toContain(displayed);
-      expect(indicator.querySelector('.arrow')?.textContent ?? '').toBe(arrow);
+      const arrowSlot = indicator.querySelector('.arrow');
+      expect(arrowSlot).not.toBeNull();
+      expect(arrowSlot!.textContent.trim()).toBe(arrow);
       expect(indicator.nextElementSibling?.textContent).toContain(`Imbalance ${direction}`);
     },
   );
