@@ -55,7 +55,7 @@ The standalone Angular app starts one injectable Web Worker at startup. The work
 
 The root service also exposes `metrics`, `appliedSettings`, and `producerRunId` signals and `pause()` and `resume()` commands. Pause stops the current worker interval. Resume continues with the same Wasm producer and batch sequence. The dashboard reads snapshots through the existing `InstrumentMetrics` contract, and the compact table uses the run ID to clear row expansion on restart.
 
-Settings owns a reactive draft. Each slider uses the same form control as its numeric input and holds its last valid position during invalid edits. Reset restores the draft defaults, and leaving Settings discards the draft. The Settings page disables Apply for a valid draft that matches the applied configuration.
+Settings owns a reactive draft. Each slider uses the same form control as its numeric input and holds its last valid position during invalid edits. Reset restores the draft defaults. The router asks for confirmation before leaving Settings with unapplied changes, and confirming discards the draft. The Settings page disables Apply for a valid draft that matches the applied configuration.
 
 `MarketDataService.applySettings(settings)` validates the complete configuration and sends an initialization command for a new run to the existing worker. `isApplyingSettings` tracks acceptance. The service commits the configuration and clears the old snapshot on the new run's ready event. If initialization fails, the previous configuration and snapshot remain available, the producer reports Error, and the service can retry. The service also accepts a valid identical configuration as a new run.
 

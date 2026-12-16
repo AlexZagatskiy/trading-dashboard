@@ -76,7 +76,7 @@ export class Settings {
     },
   );
 
-  protected readonly hasChanges = computed(
+  readonly hasChanges = computed(
     () => !sameProducerSettings(this.draft(), this.marketData.appliedSettings()),
   );
   protected readonly isDefault = computed(() =>

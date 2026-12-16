@@ -76,6 +76,10 @@ describe('Settings', () => {
     root = fixture.nativeElement;
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   async function openSettings(): Promise<void> {
     await router.navigateByUrl('/settings');
     fixture.detectChanges();
@@ -256,7 +260,11 @@ describe('Settings', () => {
     expect(formStatus()).toBe('No changes');
   });
 
-  it('discards unsaved edits on navigation while preserving the original producer state', async () => {
+  it('keeps unsaved edits when leaving is canceled and discards them when confirmed', async () => {
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
     status.set('paused');
     const snapshot: readonly InstrumentMetrics[] = [
       {
@@ -274,6 +282,16 @@ describe('Settings', () => {
 
     root.querySelector<HTMLAnchorElement>('a[href="/dashboard"]')!.click();
     await fixture.whenStable();
+    expect(confirm).toHaveBeenCalledWith(
+      'Your settings changes have not been applied. Leave Settings?',
+    );
+    expect(router.url).toBe('/settings');
+    expect(numberInput('instrumentCount').valueAsNumber).toBe(12);
+    expect(formStatus()).toBe('Unsaved changes');
+
+    root.querySelector<HTMLAnchorElement>('a[href="/dashboard"]')!.click();
+    await fixture.whenStable();
+    expect(confirm).toHaveBeenCalledTimes(2);
     expect(router.url).toBe('/dashboard');
     expect(root.querySelector('[role="status"]')?.textContent).toContain('Paused');
     expect(metrics()).toBe(snapshot);
@@ -284,5 +302,18 @@ describe('Settings', () => {
     expect(router.url).toBe('/settings');
     expect(numberInput('instrumentCount').valueAsNumber).toBe(5);
     expect(formStatus()).toBe('No changes');
+  });
+
+  it('leaves without confirmation when the draft matches the applied settings', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await openSettings();
+    enter(numberInput('instrumentCount'), '12');
+    enter(numberInput('instrumentCount'), '5');
+
+    root.querySelector<HTMLAnchorElement>('a[href="/dashboard"]')!.click();
+    await fixture.whenStable();
+
+    expect(router.url).toBe('/dashboard');
+    expect(confirm).not.toHaveBeenCalled();
   });
 });
