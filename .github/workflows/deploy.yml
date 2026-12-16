@@ -23,10 +23,13 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
+
+      - name: Install project npm version
+        run: npm install --global "$(node -p 'require("./package.json").packageManager')"
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -39,15 +42,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Wasm
-        run: npm run build:wasm
-
       - name: Run unit tests
-        run: npm run test:ci
+        run: npm test -- --watch=false
 
       - name: Configure GitHub Pages
         id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Build Angular
         run: |
@@ -57,13 +57,13 @@ jobs:
 
       - name: Configure SPA fallback
         run: |
-          cp dist/market-data/browser/index.html \
-             dist/market-data/browser/404.html
+          cp dist/trading-dashboard/browser/index.html \
+             dist/trading-dashboard/browser/404.html
 
       - name: Upload build artifact
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
-          path: dist/market-data/browser
+          path: dist/trading-dashboard/browser
 
   deploy:
     needs: build
@@ -76,4 +76,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
