@@ -1,7 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import type { ProducerSettings } from '../../../../core/models/market-data';
-import { configuredUpdateRate } from '../../../../core/models/producer-settings';
+import { configuredUpdateRate } from '../../../../core/utils/producer-settings';
 
 @Component({
   selector: 'app-dashboard-footer',

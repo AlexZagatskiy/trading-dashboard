@@ -1,4 +1,4 @@
-import type { ProducerSettings } from './market-data';
+import type { ProducerSettings } from '../models/market-data';
 
 export type ProducerSetting = keyof ProducerSettings;
 
@@ -24,14 +24,17 @@ export function producerSettingError(setting: ProducerSetting, value: unknown) {
   return value < min || value > max ? 'range' : null;
 }
 
+export function isValidProducerSetting(setting: ProducerSetting, value: unknown): value is number {
+  return producerSettingError(setting, value) === null;
+}
+
 export function isValidProducerSettings(values: unknown): values is Readonly<ProducerSettings> {
   return (
     typeof values === 'object' &&
     values !== null &&
     settingNames.every(
       (name) =>
-        name in values &&
-        producerSettingError(name, (values as Record<string, unknown>)[name]) === null,
+        name in values && isValidProducerSetting(name, (values as Record<string, unknown>)[name]),
     )
   );
 }

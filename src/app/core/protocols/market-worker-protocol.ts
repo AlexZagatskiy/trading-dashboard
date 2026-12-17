@@ -1,5 +1,5 @@
-import type { InstrumentMetrics, ProducerSettings, ProducerStatus } from './market-data';
-import { isValidProducerSettings, PRODUCER_SETTING_LIMITS } from './producer-settings';
+import type { InstrumentMetrics, ProducerSettings, ProducerStatus } from '../models/market-data';
+import { isValidProducerSettings, PRODUCER_SETTING_LIMITS } from '../utils/producer-settings';
 
 export type ProducerCommand =
   | { type: 'init'; runId: number; settings: Readonly<ProducerSettings> }

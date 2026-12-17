@@ -3,7 +3,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { vi } from 'vitest';
 import { appConfig } from '../../app.config';
 import { DEFAULT_PRODUCER_SETTINGS, type InstrumentMetrics } from '../models/market-data';
-import type { ProducerCommand, ProducerEvent } from '../models/market-worker-protocol';
+import type { ProducerCommand, ProducerEvent } from '../protocols/market-worker-protocol';
 import { MARKET_WORKER_FACTORY, MarketDataService, type MarketWorker } from './market-data.service';
 
 class FakeWorker implements MarketWorker {
@@ -92,6 +92,8 @@ describe('MarketDataService', () => {
 
   it('flushes while Pause is pending and changes status only after acknowledgements', () => {
     ready();
+    service.resume();
+    expect(service.isChangingStatus()).toBe(false);
     service.pause();
     service.pause();
     service.resume();
@@ -101,6 +103,7 @@ describe('MarketDataService', () => {
     worker.emit({ type: 'status', runId: 1, status: 'paused' });
     expect(service.status()).toBe('paused');
     expect(service.metrics()).toEqual(tradedMetrics());
+    service.pause();
     expect(service.isChangingStatus()).toBe(false);
     worker.emit({ type: 'snapshot', runId: 1, metrics: emptyMetrics() });
     expect(service.metrics()).toEqual(tradedMetrics());

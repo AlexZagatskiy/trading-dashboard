@@ -10,8 +10,8 @@ import {
   messageRunId,
   type ProducerCommand,
   type ProducerEvent,
-} from '../models/market-worker-protocol';
-import { isValidProducerSettings } from '../models/producer-settings';
+} from '../protocols/market-worker-protocol';
+import { isValidProducerSettings } from '../utils/producer-settings';
 
 interface PendingApply {
   settings: Readonly<ProducerSettings>;
@@ -88,11 +88,11 @@ export class MarketDataService implements OnDestroy {
   }
 
   pause(): void {
-    this.changeStatus('pause', 'running', 'paused');
+    this.changeStatus('pause');
   }
 
   resume(): void {
-    this.changeStatus('resume', 'paused', 'running');
+    this.changeStatus('resume');
   }
 
   ngOnDestroy(): void {
@@ -205,11 +205,11 @@ export class MarketDataService implements OnDestroy {
     this.metricsState.set(Object.freeze(metrics.map((row) => Object.freeze({ ...row }))));
   }
 
-  private changeStatus(
-    command: 'pause' | 'resume',
-    from: 'running' | 'paused',
-    to: 'paused' | 'running',
-  ): void {
+  private changeStatus(command: 'pause' | 'resume'): void {
+    const isPause = command === 'pause';
+    const from = isPause ? 'running' : 'paused';
+    const to = isPause ? 'paused' : 'running';
+
     if (!this.worker || this.status() !== from || this.pendingStatus()) return;
 
     this.pendingStatus.set(to);

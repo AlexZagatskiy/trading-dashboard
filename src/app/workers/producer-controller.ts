@@ -5,7 +5,7 @@ import {
   isProducerCommand,
   messageRunId,
   type ProducerEvent,
-} from '../core/models/market-worker-protocol';
+} from '../core/protocols/market-worker-protocol';
 
 const SNAPSHOT_INTERVAL_MS = 250;
 

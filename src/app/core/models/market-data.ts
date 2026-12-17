@@ -10,16 +10,6 @@ export const DEFAULT_PRODUCER_SETTINGS: Readonly<ProducerSettings> = Object.free
   batchInterval: 500,
 });
 
-export interface MarketUpdate {
-  instrument: string;
-  priceCents: number;
-  tradeQuantity: number;
-  bidCents: number;
-  askCents: number;
-  bidQuantity: number;
-  askQuantity: number;
-}
-
 export interface InstrumentMetrics {
   instrument: string;
   lastPriceCents: number | null;

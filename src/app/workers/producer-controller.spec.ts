@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { DEFAULT_PRODUCER_SETTINGS, type InstrumentMetrics } from '../core/models/market-data';
-import type { ProducerEvent } from '../core/models/market-worker-protocol';
+import type { ProducerEvent } from '../core/protocols/market-worker-protocol';
 import { ProducerController } from './producer-controller';
 
 class FakeProducer {

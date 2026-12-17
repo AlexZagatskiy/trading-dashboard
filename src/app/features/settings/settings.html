@@ -4,7 +4,7 @@
     Configure market data producer parameters.
   </p>
 
-  <form class="mt-5 md:mt-7" [formGroup]="form" (ngSubmit)="apply()" novalidate>
+  <form class="mt-5 md:mt-7" [formGroup]="form" novalidate>
     <div class="overflow-hidden rounded-(--radius) border border-(--border) bg-(--surface)">
       @for (field of fields; track field.key) {
         @let error = validationMessage(field);
@@ -24,14 +24,17 @@
               <div
                 class="grid min-w-0 grid-cols-[3ch_minmax(0,1fr)_5ch] items-center gap-2 tabular-nums sm:gap-4"
               >
-                <span class="text-xs text-(--text-secondary) sm:text-sm" aria-hidden="true">
+                <span
+                  class="text-end text-xs text-(--text-secondary) sm:text-sm"
+                  aria-hidden="true"
+                >
                   {{ field.min | number }}
                 </span>
                 <label [for]="field.key + '-slider'" class="sr-only"
                   >{{ field.label }} slider</label
                 >
                 <input
-                  class="setting-slider"
+                  class="range-slider"
                   type="range"
                   [id]="field.key + '-slider'"
                   [min]="field.min"
@@ -44,12 +47,12 @@
                   "
                   [attr.aria-describedby]="descriptions"
                   [attr.aria-valuetext]="field.unit ? field.sliderValue() + ' milliseconds' : null"
-                  (input)="moveSlider(field, $event)"
+                  (input)="onRangeChanged(field, $event)"
                   (keydown)="stepSlider(field, $event)"
                   (blur)="field.control.markAsTouched()"
                 />
                 <span
-                  class="text-end text-xs text-(--text-secondary) sm:text-sm"
+                  class="text-start text-xs text-(--text-secondary) sm:text-sm"
                   aria-hidden="true"
                 >
                   {{ field.max | number }}
@@ -166,7 +169,7 @@
       <button
         class="btn btn-secondary md:justify-self-start"
         type="button"
-        [disabled]="isDefault()"
+        [disabled]="isDraftEqualDefault()"
         (click)="resetDraft()"
       >
         <svg
@@ -200,8 +203,9 @@
 
       <button
         class="btn btn-primary"
-        type="submit"
+        type="button"
         [disabled]="!canApply()"
+        (click)="apply()"
         aria-describedby="apply-consequence"
       >
         Apply Changes

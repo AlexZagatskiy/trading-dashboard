@@ -21,6 +21,21 @@ npm run format:check
 npm run build
 ```
 
+## Architecture
+
+```mermaid
+classDiagram
+  class WorkerEntry["market-producer.worker.ts"]
+
+  AppShell ..> MarketDataService : reads producer status
+  Dashboard ..> MarketDataService : reads metrics and controls the run
+  Settings ..> MarketDataService : applies settings
+  MarketDataService --> WorkerEntry : exchanges typed worker messages
+  WorkerEntry --> ProducerController : delegates commands
+  ProducerController *-- MarketProducer : owns the Wasm instance
+  MarketProducer *-- Producer : owns Rust simulation and metrics
+```
+
 ## Simulation and metrics
 
 Rust owns the stable 50-symbol fictional catalog and creates one market state and accumulator for each configured symbol. SplitMix64 randomly selects an instrument for each trade, with replacement. The worker supplies a 64-bit seed from Web Crypto. Fixed seeds reproduce batches in tests.

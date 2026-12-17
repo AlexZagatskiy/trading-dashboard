@@ -4,15 +4,15 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { debounce, distinctUntilChanged, filter, map, of, timer } from 'rxjs';
-import { DEFAULT_PRODUCER_SETTINGS } from '../../core/models/market-data';
+import { DEFAULT_PRODUCER_SETTINGS, type ProducerSettings } from '../../core/models/market-data';
 import {
   configuredUpdateRate,
-  isValidProducerSettings,
+  isValidProducerSetting,
   PRODUCER_SETTING_LIMITS,
   ProducerSetting,
   producerSettingError,
   sameProducerSettings,
-} from '../../core/models/producer-settings';
+} from '../../core/utils/producer-settings';
 import { MarketDataService } from '../../core/services/market-data.service';
 
 const FIELD_INFO = [
@@ -46,14 +46,12 @@ function draftUpdateRate({
   batchInterval,
 }: Record<ProducerSetting, number | null>) {
   if (
-    updatesPerBatch === null ||
-    batchInterval === null ||
-    producerSettingError('updatesPerBatch', updatesPerBatch) ||
-    producerSettingError('batchInterval', batchInterval)
+    isValidProducerSetting('updatesPerBatch', updatesPerBatch) &&
+    isValidProducerSetting('batchInterval', batchInterval)
   ) {
-    return null;
+    return configuredUpdateRate(updatesPerBatch, batchInterval);
   }
-  return configuredUpdateRate(updatesPerBatch, batchInterval);
+  return null;
 }
 
 @Component({
@@ -61,8 +59,7 @@ function draftUpdateRate({
   imports: [DecimalPipe, ReactiveFormsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.html',
-  styleUrl: './settings.scss',
-  host: { class: 'block flex-none' },
+  styleUrl: './settings.scss'
 })
 export class Settings {
   private readonly marketData = inject(MarketDataService);
@@ -81,9 +78,7 @@ export class Settings {
       ...PRODUCER_SETTING_LIMITS[field.key],
       control,
       sliderValue: toSignal(
-        control.valueChanges.pipe(
-          filter((value): value is number => producerSettingError(field.key, value) === null),
-        ),
+        control.valueChanges.pipe(filter((value) => isValidProducerSetting(field.key, value))),
         { initialValue: this.initialSettings[field.key] },
       ),
     };
@@ -95,11 +90,14 @@ export class Settings {
   readonly hasChanges = computed(
     () => !sameProducerSettings(this.draft(), this.marketData.appliedSettings()),
   );
-  protected readonly isDefault = computed(() =>
+  protected readonly isDraftEqualDefault = computed(() =>
     sameProducerSettings(this.draft(), DEFAULT_PRODUCER_SETTINGS),
   );
   protected readonly isApplying = this.marketData.isApplyingSettings;
-  protected readonly isValid = computed(() => isValidProducerSettings(this.draft()));
+  protected readonly isValid = toSignal(
+    this.form.statusChanges.pipe(map((status) => status === 'VALID')),
+    { initialValue: this.form.valid },
+  );
   protected readonly canApply = computed(
     () =>
       this.isValid() &&
@@ -124,14 +122,9 @@ export class Settings {
     () => this.marketData.errorMessage() ?? this.applyError(),
   );
 
-  protected moveSlider(field: (typeof this.fields)[number], event: Event): void {
+  protected onRangeChanged(field: (typeof this.fields)[number], event: Event): void {
     const slider = event.currentTarget as HTMLInputElement;
-    const value = slider.valueAsNumber;
-    // Keep both endpoints selectable even when the minimum is off the step grid.
-    const snapped =
-      value === field.min || value === field.max
-        ? value
-        : Math.round(value / field.sliderStep) * field.sliderStep;
+    const snapped = Math.round(slider.valueAsNumber / field.sliderStep) * field.sliderStep;
     this.setSliderValue(field, slider, snapped);
   }
 
@@ -188,12 +181,10 @@ export class Settings {
   }
 
   protected async apply(): Promise<void> {
-    const settings = this.form.getRawValue();
-    if (!this.canApply() || this.form.invalid || !isValidProducerSettings(settings)) return;
-
+    if (!this.canApply()) return;
     this.applyError.set(null);
     try {
-      await this.marketData.applySettings(settings);
+      await this.marketData.applySettings(this.form.getRawValue() as ProducerSettings);
     } catch (error) {
       this.applyError.set(
         error instanceof Error ? error.message : 'Could not apply producer settings.',

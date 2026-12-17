@@ -13,6 +13,7 @@ import {
   ProducerStatus,
 } from '../../core/models/market-data';
 import { MarketDataService } from '../../core/services/market-data.service';
+import { PRODUCER_SETTING_LIMITS } from '../../core/utils/producer-settings';
 
 describe('Settings', () => {
   let fixture: ComponentFixture<AppShell>;
@@ -28,8 +29,9 @@ describe('Settings', () => {
     root.querySelector<HTMLInputElement>(`input[type="number"]#${key}`)!;
   const slider = (key: keyof ProducerSettings) =>
     root.querySelector<HTMLInputElement>(`input[type="range"]#${key}-slider`)!;
-  const applyButton = () => root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  const resetButton = () => root.querySelector<HTMLButtonElement>('button[type="button"]')!;
+  const applyButton = () =>
+    root.querySelector<HTMLButtonElement>('button[aria-describedby="apply-consequence"]')!;
+  const resetButton = () => root.querySelector<HTMLButtonElement>('button.btn-secondary')!;
   const formStatus = () => root.querySelector('form [role="status"]')!.textContent!.trim();
   const rate = () =>
     root.querySelector('section[aria-labelledby="rate-heading"] > p')!.textContent!;
@@ -40,8 +42,8 @@ describe('Settings', () => {
     fixture.detectChanges();
   }
 
-  function submit(): void {
-    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+  function clickApply(): void {
+    applyButton().click();
     fixture.detectChanges();
   }
 
@@ -105,7 +107,7 @@ describe('Settings', () => {
     expect(applyButton().disabled).toBe(true);
     expect(resetButton().disabled).toBe(true);
     expect(rate()).toContain('≈ 200 updates/s');
-    submit();
+    clickApply();
     expect(applySettings).not.toHaveBeenCalled();
   });
 
@@ -115,17 +117,32 @@ describe('Settings', () => {
 
     expect(formStatus()).toBe('No changes');
     expect(applyButton().disabled).toBe(false);
-    submit();
+    clickApply();
     expect(applySettings).toHaveBeenCalledExactlyOnceWith(DEFAULT_PRODUCER_SETTINGS);
   });
 
-  it.each([
-    ['instrumentCount', 1, 50],
-    ['updatesPerBatch', 1, 1000],
-    ['batchInterval', 50, 2000],
-  ] as const)(
+  it('blocks submission while Angular reports the form as invalid', async () => {
+    await openSettings();
+    enter(numberInput('instrumentCount'), '6');
+    const form = fixture.debugElement
+      .query(By.directive(FormGroupDirective))
+      .injector.get(FormGroupDirective).form;
+    form.setErrors({ invalidDraft: true });
+    fixture.detectChanges();
+
+    expect(applyButton().disabled).toBe(true);
+    clickApply();
+    expect(applySettings).not.toHaveBeenCalled();
+
+    form.setErrors(null);
+    fixture.detectChanges();
+    expect(applyButton().disabled).toBe(false);
+  });
+
+  it.each(['instrumentCount', 'updatesPerBatch', 'batchInterval'] as const)(
     'accepts both %s boundaries and rejects out-of-range values and fractions',
-    async (key, min, max) => {
+    async (key) => {
+      const { min, max } = PRODUCER_SETTING_LIMITS[key];
       await openSettings();
       expect(slider(key).min).toBe(String(min));
       expect(slider(key).max).toBe(String(max));
@@ -144,20 +161,22 @@ describe('Settings', () => {
     },
   );
 
-  it('keeps the previous slider position for an empty or non-finite entry and restores a valid value through the slider', async () => {
+  it('validates an empty number input immediately and lets the slider restore a value', async () => {
     await openSettings();
-    enter(numberInput('updatesPerBatch'), '225');
-    enter(numberInput('updatesPerBatch'), '');
+    const input = numberInput('updatesPerBatch');
+    enter(input, '225');
+    input.focus();
+    enter(input, '');
 
+    expect(root.ownerDocument.activeElement).toBe(input);
     expect(formStatus()).toBe('Invalid settings');
-    expect(numberInput('updatesPerBatch').value).toBe('');
-    expect(numberInput('updatesPerBatch').getAttribute('aria-describedby')).toContain(
-      'updatesPerBatch-error',
-    );
+    expect(input.value).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toContain('updatesPerBatch-error');
     expect(root.querySelector('#updatesPerBatch-error')?.textContent).toContain('Enter a value.');
     expect(slider('updatesPerBatch').valueAsNumber).toBe(225);
     expect(rate()).toContain('—');
-    submit();
+    clickApply();
     expect(applySettings).not.toHaveBeenCalled();
 
     const form = fixture.debugElement
@@ -177,6 +196,25 @@ describe('Settings', () => {
     expect(formStatus()).toBe('Unsaved changes');
     advancePreview();
     expect(rate()).toContain('≈ 550 updates/s');
+  });
+
+  it('applies a number field edit only through the Apply Changes button', async () => {
+    await openSettings();
+    const input = numberInput('updatesPerBatch');
+    input.focus();
+    enter(input, '237');
+    expect(slider('updatesPerBatch').valueAsNumber).toBe(237);
+    expect(applyButton().disabled).toBe(false);
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    input.form!.requestSubmit();
+    expect(applySettings).not.toHaveBeenCalled();
+
+    clickApply();
+    expect(applySettings).toHaveBeenCalledExactlyOnceWith({
+      ...DEFAULT_PRODUCER_SETTINGS,
+      updatesPerBatch: 237,
+    });
   });
 
   it('compares exact draft values and updates throughput independently of instrument count', async () => {
@@ -297,8 +335,8 @@ describe('Settings', () => {
     enter(numberInput('batchInterval'), '2000');
     expect(applySettings).not.toHaveBeenCalled();
 
-    submit();
-    submit();
+    clickApply();
+    clickApply();
     expect(formStatus()).toBe('Applying…');
     expect(applyButton().disabled).toBe(true);
     expect(applySettings).toHaveBeenCalledExactlyOnceWith({
@@ -318,7 +356,7 @@ describe('Settings', () => {
     applySettings.mockRejectedValueOnce(new Error('Producer initialization failed.'));
     await openSettings();
     enter(numberInput('instrumentCount'), '11');
-    submit();
+    clickApply();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.querySelector('form [role="alert"]')?.textContent).toContain(
@@ -328,7 +366,7 @@ describe('Settings', () => {
     expect(appliedSettings().instrumentCount).toBe(5);
     expect(formStatus()).toBe('Unsaved changes');
     expect(applyButton().disabled).toBe(false);
-    submit();
+    clickApply();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(formStatus()).toBe('No changes');
