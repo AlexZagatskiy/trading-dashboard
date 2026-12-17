@@ -15,6 +15,7 @@
         <abbr title="Volume-weighted average price">VWAP</abbr>
       </th>
       <th
+        class="imbalance-column"
         scope="col"
         aria-label="Imbalance, current order-book imbalance from minus one to plus one"
       >
@@ -28,7 +29,7 @@
   <tbody
     role="rowgroup"
     tabindex="0"
-    class="block min-h-0 overflow-auto focus-visible:-outline-offset-2"
+    class="relative block min-h-0 overflow-auto focus-visible:-outline-offset-2"
   >
     @for (instrument of rows(); track instrument.instrument) {
       @let isExpanded = expanded().has(instrument.instrument);
@@ -46,7 +47,7 @@
           {{ instrument.volume }}
         </td>
         <td class="hidden md:table-cell">{{ instrument.vwap }}</td>
-        <td><app-market-imbalance [value]="instrument.imbalance" /></td>
+        <td class="imbalance-column"><app-market-imbalance [value]="instrument.imbalance" /></td>
         <td class="disclosure-column w-11 md:hidden">
           <button
             type="button"

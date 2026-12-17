@@ -1,10 +1,10 @@
 footer > span {
-  padding-inline: clamp(0.25rem, 1.5vw, 1.5rem);
+  padding: 0 clamp(0.25rem, 1.5vw, 1.5rem);
   overflow-wrap: anywhere;
 }
 
 footer > span + span {
-  border-inline-start: 1px solid var(--border);
+  border-left: 1px solid var(--border);
 }
 
 strong {
@@ -19,18 +19,18 @@ strong {
 
 @media (width >= 48rem) {
   footer > span:first-child {
-    padding-inline-start: 0;
+    padding-left: 0;
   }
 }
 
 @media (width < 48rem) {
   footer {
-    font-size: clamp(0.6875rem, 3.2vw, 0.8125rem);
+    font-size: 0.75rem;
     line-height: 1.35;
   }
 
   strong {
     display: block;
-    margin-block-end: 0.125rem;
+    margin-bottom: 0.125rem;
   }
 }

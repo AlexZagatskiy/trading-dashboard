@@ -1,12 +1,12 @@
 .settings-field + .settings-field {
-  border-block-start: 1px solid var(--border);
+  border-top: 1px solid var(--border);
 }
 
 @media (width >= 48rem) {
   .settings-field {
     grid-template-columns: minmax(13rem, 0.9fr) minmax(0, 1.65fr);
     gap: 1.5rem;
-    min-block-size: 5.125rem;
+    min-height: 5.125rem;
   }
 }
 
@@ -23,7 +23,7 @@
 }
 
 .setting-number {
-  min-block-size: 2.75rem;
+  min-height: 2.75rem;
   border-color: var(--border);
 
   &[aria-invalid='true'] {

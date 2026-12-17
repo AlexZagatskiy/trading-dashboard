@@ -27,9 +27,10 @@ body {
 }
 
 .page-container {
-  inline-size: calc(100% - 2 * var(--page-gutter));
-  max-inline-size: 1200px;
-  margin-inline: auto;
+  width: calc(100% - 2 * var(--page-gutter));
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 html:active-view-transition-type(slide-left, slide-right) {
@@ -77,12 +78,13 @@ html:active-view-transition-type(slide-left, slide-right) {
 
 .btn {
   display: inline-flex;
-  min-block-size: 2.75rem;
-  min-inline-size: 2.75rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding-inline: 0.875rem;
+  padding-left: 0.875rem;
+  padding-right: 0.875rem;
   border: 1px solid var(--button-border, transparent);
   border-radius: var(--radius);
   background: var(--button-bg);
@@ -96,8 +98,8 @@ html:active-view-transition-type(slide-left, slide-right) {
     border-color 150ms ease;
 
   svg {
-    inline-size: 1rem;
-    block-size: 1rem;
+    width: 1rem;
+    height: 1rem;
     flex: none;
   }
 

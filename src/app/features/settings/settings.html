@@ -25,7 +25,7 @@
                 class="grid min-w-0 grid-cols-[3ch_minmax(0,1fr)_5ch] items-center gap-2 tabular-nums sm:gap-4"
               >
                 <span
-                  class="text-end text-xs text-(--text-secondary) sm:text-sm"
+                  class="text-right text-xs text-(--text-secondary) sm:text-sm"
                   aria-hidden="true"
                 >
                   {{ field.min | number }}
@@ -52,7 +52,7 @@
                   (blur)="field.control.markAsTouched()"
                 />
                 <span
-                  class="text-start text-xs text-(--text-secondary) sm:text-sm"
+                  class="text-left text-xs text-(--text-secondary) sm:text-sm"
                   aria-hidden="true"
                 >
                   {{ field.max | number }}
@@ -115,7 +115,7 @@
         </div>
         @let updateRate = rate();
         <p
-          class="ms-8 text-lg font-bold whitespace-nowrap tabular-nums sm:ms-0 md:text-xl"
+          class="ml-8 text-lg font-bold whitespace-nowrap tabular-nums sm:ml-0 md:text-xl"
           [class.valid-rate]="updateRate !== null"
         >
           @if (updateRate !== null) {
@@ -133,7 +133,7 @@
     >
       <span> Applying settings starts a new run and clears accumulated metrics. </span>
       <span
-        class="flex min-h-6 items-center justify-end gap-2 text-sm text-(--text-secondary)"
+        class="flex min-h-6 items-center gap-2 text-sm text-(--text-secondary) [justify-content:right]"
         role="status"
       >
         @if (!isApplying()) {
@@ -167,7 +167,7 @@
 
     <div class="mt-3 grid gap-3 md:grid-cols-[1fr_auto_auto] md:items-end">
       <button
-        class="btn btn-secondary md:justify-self-start"
+        class="btn btn-secondary md:[justify-self:left]"
         type="button"
         [disabled]="isDraftEqualDefault()"
         (click)="resetDraft()"

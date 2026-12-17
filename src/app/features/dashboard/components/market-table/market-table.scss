@@ -1,7 +1,7 @@
 thead,
 tbody {
   // Match column widths when a classic scrollbar takes up space in the body.
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
   scrollbar-width: thin;
 }
 
@@ -11,9 +11,9 @@ tbody {
 
 th,
 td {
-  padding: 0.875rem clamp(0.75rem, 2.1vw, 2rem);
-  border-block-end: 1px solid var(--border);
-  text-align: end;
+  padding: 0.875rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
   overflow-wrap: anywhere;
 }
 
@@ -23,22 +23,23 @@ thead th {
 }
 
 th:first-child {
-  text-align: start;
+  text-align: left;
 }
 
 tbody tr:last-child > * {
-  border-block-end: 0;
+  border-bottom: 0;
 }
 
 @media (width >= 64rem) {
   th,
   td {
-    padding-block: 1.125rem;
+    padding-top: 1.125rem;
+    padding-bottom: 1.125rem;
   }
 
-  th:not(:first-child),
-  td {
-    padding-inline-end: clamp(2.5rem, 4.75vw, 4.25rem);
+  th:not(:first-child, .imbalance-column),
+  td:not(.imbalance-column) {
+    padding-right: 3.5rem;
   }
 
   thead th {
@@ -61,7 +62,8 @@ tbody tr:last-child > * {
   }
 
   .instrument-row > :not(.disclosure-column) {
-    padding-block: 0.875rem;
+    padding-top: 0.875rem;
+    padding-bottom: 0.875rem;
   }
 
   .disclosure-column {
@@ -87,7 +89,7 @@ tbody tr:last-child > * {
     td {
       padding: 0.625rem 1rem;
       background: var(--surface-raised);
-      text-align: start;
+      text-align: left;
     }
 
     dt {
