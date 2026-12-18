@@ -128,7 +128,7 @@
     </div>
 
     <p
-      class="my-3 text-sm text-(--text-secondary) flex justify-between gap-4"
+      class="my-3 text-sm text-(--text-secondary) flex max-md:flex-col justify-between gap-4"
       id="apply-consequence"
     >
       <span> Applying settings starts a new run and clears accumulated metrics. </span>
@@ -139,7 +139,7 @@
         @if (!isApplying()) {
           @if (!isValid() || hasChanges()) {
             <span
-              class="form-status-dot size-2 rounded-full"
+              class="form-status-dot size-2 rounded-full shrink-0"
               [class.invalid]="!isValid()"
               aria-hidden="true"
             ></span>
